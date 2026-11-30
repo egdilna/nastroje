@@ -2,6 +2,11 @@
 
 Formát vychází z [Keep a Changelog 1.1.0](https://keepachangelog.com/cs/1.1.0/), verze podle sémantického verzování.
 
+## [1.25.1] — 2026-11-30
+
+### Opraveno
+- Předpis, jehož text otevřená data e-Sbírky ještě nezveřejnila (nové předpisy, typicky novely, jsou tam zprvu jen prázdná kostra bez textu), se už neuloží jako „stažený bez textu“. Aplikace ohlásí, že text zatím v otevřených datech není, a nic neuloží. Prázdné budoucí znění se přeskočí.
+
 ## [1.25.0] — 2026-11-19
 
 ### Změněno
