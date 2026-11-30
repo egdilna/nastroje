@@ -818,6 +818,27 @@ panel; v detailu na panel vede `Alt+Shift+P`.
 Hlídá to `pim/testy/rychle-tagy.mjs`, `pim/testy/rychle-aspekty.mjs`
 a `pim/testy/rychle-projekty.mjs` (kanárci na ostatní entity).
 
+## Portfolio
+
+Aspekt `Portfolio` sdružuje projekty. **Zařazení je obyčejná vazba `partOf`** na portfolio
+(projekt, cíl i podklad) — žádné nové pole v datech kromě `pf.portfolioPoradi` (pořadí
+projektů, pole id). Projekt přispívá k cíli, když mezi nimi vede **jakákoli** vazba.
+Podprojekt patří do portfolia přes nadřazený projekt (`pfCestyProjektu`).
+
+Kód je ve dvou blocích nad `renderProjectDashboard()`:
+
+| Blok | Kde | Co |
+|---|---|---|
+| `===== PORTFOLIO =====` (`pf*`, `renderPortfolioDashboard`, `pfDrobeckyHtml`) | aplikace **i šablona prohlížeče** — týž text | zobrazení; editační části se v prohlížeči nevykreslí (`window.__VIEWER_MODE`) |
+| `===== PORTFOLIO — editace =====` (`napojPortfolio`, `otevriReviziPortfolia`, `renderPortfoliaView`) | jen aplikace | rychlé přidání, pořadí, revize, přehled `portfolios` |
+
+Sdílený blok je v šabloně uvnitř template literálu, takže v něm **nesmí být zpětné apostrofy,
+`${` ani zpětná lomítka** — kdo ho mění, ať změní obě kopie stejně. Revize se ukládá jako
+poznámka s tagem `revize-portfolia` v portfoliu (slučuje se jako každá entita). Stav projektu
+`planned` a pole `start`, `budget` přibyly kvůli portfoliu.
+
+Hlídá to `pim/testy/portfolio.mjs`.
+
 ## Dialog Vybrat entitu: hledá se podle toho, co je v řádku vidět
 
 `openRelationPicker(opts)` je **jediný** dialog na výběr entity — cíl vazby, wiki odkaz,

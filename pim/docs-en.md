@@ -71,6 +71,7 @@ An aspect is a "role" of an entity. You can assign any number:
 | **Task** | Deadline, status, completion date, priority, energy |
 | **Event** | Start, end, location, agenda — **plus a "Meeting tasks" section** |
 | **Project** | Dashboard with sections for tasks, goals, documents, etc. |
+| **Portfolio** | Groups related projects: summary, signals, project cards, goals, timeline, review (see below). |
 | **Plan** | WBS task table with deadlines, predecessors, statuses, entity linking |
 | **Tracker** | Value, unit, target, change history. In the detail view the value is changed with −10, −1, +1, +10 buttons (multiples of the step) and is written only by „💾 Uložit hodnotu" (Save value), optionally with a note; „Zahodit" (Discard) cancels it |
 | **Diagram** | PlantUML source + preview, copy actions |
@@ -1310,6 +1311,79 @@ the height of the tallest one, so when shown it is just a strip with its heading
 
 In the **static viewer**, empty columns are always omitted; there would be nowhere to put a
 toggle in a single generated file.
+
+## 🗂️ Portfolio
+
+A **portfolio** groups related projects — one client, one area (Home, Workshop), one
+programme. Unlike a parent project it doesn't end and has no tasks of its own: it gives the
+projects an order and shows how they are doing.
+
+A portfolio is an entity with the **Portfolio** aspect. Things go into a portfolio through
+an ordinary **"part of"** link — projects, goals and supporting material (documents,
+notes…) alike. A project can be in several portfolios at once. A subproject belongs to the
+portfolio through its parent project; it doesn't need its own link.
+
+### Attributes
+
+| Attribute | Purpose |
+|---|---|
+| Mission | one or two sentences on why the portfolio exists |
+| Kind | Client, Area, Programme, Idea backlog, Other |
+| Owner | link to a person |
+| Status | Active, Paused, Closed |
+| From, To | period; empty *To* = ongoing |
+| Review rhythm, Next review, Last review | how often and when to go through the portfolio |
+| Budget | compared with the sum of the projects' budgets |
+
+Projects gained three things for portfolios: the **Planned** status, a **Start** date (for
+the timeline) and a **Budget**.
+
+### Portfolio detail
+
+- **Header** — mission, owner, status, period and next review (highlighted when overdue).
+- **Summary** — how many projects are running, planned, paused and done, open tasks,
+  overdue tasks and the nearest deadline; below it the projects' total budget against the
+  portfolio budget.
+- **Needs attention** — a project without a next step (no open task), a project idle for
+  21 days or more, a project or tasks past the deadline, a goal no project contributes to,
+  and an overdue review.
+- **Project cards** grouped as *Running / Planned / Paused*. Each card shows status, the
+  number of subprojects, progress (done tasks across the whole project including
+  subprojects), deadline, the **next step** (the open task with the nearest deadline), last
+  activity and budget. The ↑ ↓ buttons order projects by priority; the order is saved in the
+  portfolio.
+- **Goals** — goals in the portfolio and the projects contributing to them. A project
+  contributes to a goal when **any link** connects them (in either direction). A goal's
+  progress is the one entered by hand, otherwise the average of the contributing projects.
+- **Timeline** — projects with a deadline as bars from start (or creation) to deadline;
+  the vertical line is today, late projects are red, finished ones green.
+- **Across projects** — nearest tasks, upcoming events, people and organisations (in how
+  many projects they appear) and recently changed items from all running projects.
+- **Supporting material** — documents, notes and other entities placed directly in the
+  portfolio.
+- **Review history** and **Finished projects** — collapsed at the end.
+
+At the top of the detail you can create a **new project, goal, document or note** in the
+portfolio (several lines = several items) and **add an existing project** from a list.
+
+### Portfolio review
+
+The **🔍 Review portfolio…** button (also in the palette) walks through the running
+projects one by one: for each you choose *no change / Active / Planned / Pause / Finish*
+and add a note. The review is saved as a **note in the portfolio tagged
+`revize-portfolia`** (see Review history), changed statuses are written to the projects and
+the next review date moves on according to the rhythm.
+
+### Where else portfolios show up
+
+- **Project detail** shows the path *🗂️ Portfolio › Parent project › Project* at the top.
+- **🗂️ Portfolios overview** — a tab in the navigation (once a portfolio exists), in the
+  View menu and in the palette. Tiles with the mission, number of projects, review and how
+  many things need attention; a **+ New portfolio** button.
+- **Command palette** — *🗂️ Portfolio: …* for each portfolio and *+ New portfolio*.
+- **Quick task** — projects in the picker are grouped by portfolio.
+- **📁 Entity projects** — each project shows which portfolio it belongs to.
+- **Static viewer** shows the portfolio detail and the path in projects, without editing.
 
 ## Print / Export / Copy
 

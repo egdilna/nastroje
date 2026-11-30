@@ -70,6 +70,7 @@ Aspekt je „role" entity. Můžete jich přiřadit libovolný počet:
 | **Úkol** | Termín, stav, datum dokončení, priorita, energie |
 | **Událost** | Začátek, konec, místo, program — **plus sekce „Úkoly schůzky"** |
 | **Projekt** | Dashboard se sekcemi pro úkoly, cíle, dokumenty atd. |
+| **Portfolio** | Sdružuje související projekty: souhrn, signály, karty projektů, cíle, časová osa, revize (viz níže). |
 | **Plán** | WBS tabulka úkolů s termíny, předchůdci, stavy, propojením s entitami |
 | **Tracker** | Hodnota, jednotka, cíl, historie změn. V detailu se hodnota mění tlačítky −10, −1, +1, +10 (násobky kroku) a zapíše se až tlačítkem „💾 Uložit hodnotu" — volitelně s poznámkou; „Zahodit" změnu zruší |
 | **Diagram** | PlantUML zdroj + náhled, kopírovací akce |
@@ -1291,6 +1292,77 @@ nejvyššího, takže když je zobrazený, je to jen proužek s nadpisem.
 
 Ve **statickém prohlížeči** se prázdné sloupce vynechávají vždy; přepínač by v jednom
 vygenerovaném souboru nebylo kam dát.
+
+## 🗂️ Portfolio
+
+**Portfolio** sdružuje související projekty — jednoho klienta, jednu oblast (Dům, EGdílna),
+jeden program. Na rozdíl od nadřazeného projektu samo nekončí a nemá vlastní úkoly: dává
+projektům pořadí a ukazuje, jak se jim daří.
+
+Portfolio je entita s aspektem **Portfolio**. Do portfolia se zařazuje obyčejnou vazbou
+**„je součástí"** — projekt, cíl i podklad (dokument, poznámka…) stejně. Projekt může být
+ve víc portfoliích najednou. Podprojekt patří do portfolia přes svůj nadřazený projekt,
+zařazovat ho zvlášť není potřeba.
+
+### Atributy
+
+| Atribut | K čemu je |
+|---|---|
+| Poslání | jedna dvě věty, proč portfolio existuje |
+| Druh | Klient, Oblast, Program, Zásobník nápadů, Jiné |
+| Vlastník | odkaz na osobu |
+| Stav | Aktivní, Pozastavené, Uzavřené |
+| Od, Do | období; prázdné *Do* = trvale |
+| Rytmus revize, Příští revize, Poslední revize | jak často a kdy portfolio projít |
+| Rozpočet | porovná se se součtem rozpočtů projektů |
+
+Projekt má kvůli portfoliu tři věci navíc: stav **Plánovaný**, **Začátek** (pro časovou
+osu) a **Rozpočet**.
+
+### Detail portfolia
+
+- **Hlavička** — poslání, vlastník, stav, období a příští revize (prošlá je zvýrazněná).
+- **Souhrn** — kolik projektů běží, je plánovaných, pozastavených a hotových, otevřené
+  úkoly, úkoly po termínu a nejbližší termín. Pod tím součet rozpočtů projektů proti
+  rozpočtu portfolia.
+- **Co chce pozornost** — projekt bez dalšího kroku (žádný otevřený úkol), projekt bez
+  aktivity 21 a víc dní, projekt nebo úkoly po termínu, cíl, ke kterému nepřispívá žádný
+  projekt, a prošlá revize.
+- **Karty projektů** ve skupinách *Běží / Plánované / Pozastavené*. Na kartě je stav,
+  počet podprojektů, postup (hotové úkoly z celého projektu včetně podprojektů), termín,
+  **další krok** (otevřený úkol s nejbližším termínem), poslední aktivita a rozpočet.
+  Šipkami ↑ ↓ se projekty řadí podle priority; pořadí se uloží do portfolia.
+- **Cíle** — cíle zařazené do portfolia a projekty, které k nim přispívají. Projekt
+  přispívá k cíli, když mezi nimi vede **jakákoli vazba** (kterýmkoli směrem). Postup cíle
+  je ručně zadaný, jinak průměr postupu přispívajících projektů.
+- **Časová osa** — projekty s termínem jako pruhy od začátku (nebo založení) do termínu;
+  svislá čára je dnešek, pozdní projekty jsou červeně, hotové zeleně.
+- **Napříč projekty** — nejbližší úkoly, nadcházející události, lidé a organizace (v kolika
+  projektech figurují) a naposledy změněné věci ze všech rozběhnutých projektů.
+- **Podklady** — dokumenty, poznámky a další entity zařazené přímo do portfolia.
+- **Historie revizí** a **Hotové projekty** — sbalené na konci.
+
+Nahoře v detailu jde rovnou založit **nový projekt, cíl, dokument nebo poznámku** do
+portfolia (víc řádků = víc položek) a **zařadit existující projekt** ze seznamu.
+
+### Revize portfolia
+
+Tlačítko **🔍 Provést revizi portfolia…** (i v paletě) projde rozběhnuté projekty jeden po
+druhém: u každého zvolíte *beze změny / Aktivní / Plánovaný / Pozastavit / Dokončit*
+a připíšete poznámku. Revize se uloží jako **poznámka v portfoliu s tagem
+`revize-portfolia`** (najdete ji v Historii revizí), změněné stavy se propíšou do projektů
+a datum příští revize se posune podle rytmu.
+
+### Kde dál se portfolio projeví
+
+- **Detail projektu** ukazuje nahoře cestu *🗂️ Portfolio › Nadřazený projekt › Projekt*.
+- **Přehled 🗂️ Portfolia** — karta v navigaci (jakmile nějaké portfolio existuje),
+  v nabídce Zobrazení a v paletě. Dlaždice s posláním, počtem projektů, revizí a počtem
+  věcí, které chtějí pozornost; tlačítko **+ Nové portfolio**.
+- **Paleta příkazů** — *🗂️ Portfolio: …* pro každé portfolio a *+ Nové portfolio*.
+- **Rychlý úkol** — projekty ve výběru jsou seskupené podle portfolií.
+- **📁 Projekty entity** — u projektu je vidět, ve kterém portfoliu je.
+- **Statický prohlížeč** ukazuje detail portfolia i cestu v projektu, jen bez editace.
 
 ## Tisk / Export / Kopírování
 
