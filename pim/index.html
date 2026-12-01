@@ -1280,6 +1280,8 @@ body.theme-dark .pf-karta, body.theme-dark .pf-cil, body.theme-dark .pf-zdravi l
 .pf-karta-nazev { margin: 0 0 0.2em; font-size: 1.05em; }
 .pf-karta p { margin: 0.2em 0; }
 .pf-progres { margin: 0.3em 0; }
+.pf-progres .progress-bar-label { color: #111; text-shadow: 0 0 3px #fff, 0 0 2px #fff; }
+body.theme-dark .pf-progres .progress-bar-label { color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .pf-karta-akce { display: flex; gap: 0.3em; margin-top: 0.4em; }
 .pf-drobecky ul { list-style: none; padding: 0; margin: 0.5em 0; }
 .pf-osa { list-style: none; padding: 0; margin: 0.5em 0; }
@@ -2106,7 +2108,7 @@ const ASPECTS = {
     { key: 'status', label: 'Stav', type: 'select',
       options: ['active','planned','paused','done','archived'],
       optionLabels: { active:'Aktivní', planned:'Plánovaný', paused:'Pozastavený', done:'Dokončený', archived:'Archivovaný' } },
-    { key: 'start', label: 'Začátek', type: 'date' },
+    { key: 'project_start', label: 'Začátek', type: 'date' },
     { key: 'deadline', label: 'Termín', type: 'date' },
     { key: 'goal', label: 'Cíl', type: 'textarea' },
     { key: 'budget', label: 'Rozpočet', type: 'number' }
@@ -2120,8 +2122,8 @@ const ASPECTS = {
     { key: 'status', label: 'Stav', type: 'select',
       options: ['active','paused','closed'],
       optionLabels: { active:'Aktivní', paused:'Pozastavené', closed:'Uzavřené' } },
-    { key: 'start', label: 'Od', type: 'date' },
-    { key: 'end', label: 'Do (prázdné = trvale)', type: 'date' },
+    { key: 'pf_od', label: 'Od', type: 'date' },
+    { key: 'pf_do', label: 'Do (prázdné = trvale)', type: 'date' },
     { key: 'review_every', label: 'Rytmus revize', type: 'select',
       options: ['weekly','monthly','quarterly','halfyear','yearly'],
       optionLabels: { weekly:'Týdně', monthly:'Měsíčně', quarterly:'Čtvrtletně', halfyear:'Pololetně', yearly:'Ročně' } },
@@ -6555,7 +6557,7 @@ function getEntityDetailsHtml(e) {
     if (a.end) parts.push('<strong>Do:</strong> ' + escapeHtml(fmtDate(a.end)));
   }
   if (aspects.includes('Portfolio')) {
-    parts.push(escapeHtml(pfKratkySouhrn(entity)));
+    parts.push(escapeHtml(pfKratkySouhrn(e)));
     if (a.next_review) parts.push('<strong>Revize:</strong> ' + escapeHtml(fmtDate(a.next_review)));
   }
   if (aspects.includes('Goal')) {
@@ -8562,7 +8564,7 @@ function historyEntryLabel(h) {
     aiChat: 'Chat nad entitami',
     topics: 'Témata', tools: 'Nástroje', links: 'Vazby', views: 'Pohledy', comments: 'Komentáře',
     replace: 'Nahrazování', related: 'Související', 'data-io': 'Data', templates: 'Šablony',
-    settings: 'Nastavení', outline: 'Osnova'
+    settings: 'Nastavení', outline: 'Osnova', portfolios: 'Portfolia'
   };
   return names[h.view] || h.view || '(obrazovka)';
 }
@@ -20961,8 +20963,19 @@ function pfClenove(pf) {
 }
 function pfJeRevize(e) { return (e.tags || []).includes(PF_REVIZE_TAG); }
 // Projekty portfolia v uloženém pořadí (pf.portfolioPoradi), nové na konec podle názvu.
+// Patří sem i podprojekty: projekt, který je (i přes další projekty) součástí projektu
+// v portfoliu, se v portfoliu ukazuje jako každý jiný projekt.
 function pfProjekty(pf) {
-  const projekty = pfClenove(pf).filter(e => pfMaAspekt(e, 'Project'));
+  const ids = new Set(pfClenove(pf).filter(e => pfMaAspekt(e, 'Project')).map(e => e.id));
+  let zmena = ids.size > 0, straz = 0;
+  while (zmena && straz++ < 50) {
+    zmena = false;
+    db.entities.forEach(e => {
+      if (ids.has(e.id) || e.archived || e.id === pf.id || !pfMaAspekt(e, 'Project')) return;
+      if ((e.links || []).some(l => l.type === 'partOf' && ids.has(l.to))) { ids.add(e.id); zmena = true; }
+    });
+  }
+  const projekty = [...ids].map(findEntity).filter(e => e && !e.archived);
   const poradi = Array.isArray(pf.portfolioPoradi) ? pf.portfolioPoradi : [];
   const index = (id) => { const i = poradi.indexOf(id); return i < 0 ? 1e9 : i; };
   return projekty.sort((a, b) => (index(a.id) - index(b.id)) ||
@@ -20976,13 +20989,16 @@ function pfRevize(pf) {
   return pfClenove(pf).filter(pfJeRevize).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 }
 // Projekt se vším, co je do něj (i přes mezičlánky) zařazené vazbou partOf.
-function pfPodstrom(idProjektu) {
+// S bezPodprojektu se do podprojektů nesestupuje — ty mají v portfoliu vlastní kartu
+// a jejich úkoly se tak nepočítají dvakrát.
+function pfPodstrom(idProjektu, bezPodprojektu) {
   const out = new Set([idProjektu]);
   let zmena = true, straz = 0;
   while (zmena && straz++ < 50) {
     zmena = false;
     db.entities.forEach(e => {
       if (out.has(e.id) || e.archived) return;
+      if (bezPodprojektu && pfMaAspekt(e, 'Project')) return;
       if ((e.links || []).some(l => l.type === 'partOf' && out.has(l.to))) { out.add(e.id); zmena = true; }
     });
   }
@@ -20990,27 +21006,38 @@ function pfPodstrom(idProjektu) {
 }
 // Souhrn jednoho projektu pro kartu i pro souhrn portfolia.
 function pfSouhrnProjektu(p, dnes) {
-  const ids = pfPodstrom(p.id);
+  // Vlastní úkoly projektu (bez podprojektů) se počítají do postupu a souhrnu;
+  // celý strom i s podprojekty jen pro poslední aktivitu a náhradní další krok.
+  const ids = pfPodstrom(p.id, true);
   const vse = [...ids].map(findEntity).filter(Boolean);
+  const cely = [...pfPodstrom(p.id, false)].map(findEntity).filter(Boolean);
   const ukoly = vse.filter(e => e.id !== p.id && pfMaAspekt(e, 'Task'));
   const stavU = (t) => String((t.attributes || {}).status || 'todo');
-  const otevrene = ukoly.filter(t => stavU(t) !== 'done' && stavU(t) !== 'cancelled');
+  const jeOtevreny = (t) => stavU(t) !== 'done' && stavU(t) !== 'cancelled';
+  const otevrene = ukoly.filter(jeOtevreny);
+  const otevreneVPodprojektech = cely.filter(e => !ids.has(e.id) && pfMaAspekt(e, 'Task') && jeOtevreny(e));
   const hotove = ukoly.filter(t => stavU(t) === 'done').length;
   const zrusene = ukoly.filter(t => stavU(t) === 'cancelled').length;
   const jmenovatel = ukoly.length - zrusene;
   const procento = jmenovatel > 0 ? Math.round(hotove / jmenovatel * 100) : null;
   const poTerminu = otevrene.filter(t => { const d = pfDen((t.attributes || {}).deadline); return d && d < dnes; });
   // Další krok: otevřený úkol s nejbližším termínem, bez termínu až za nimi.
-  const dalsi = otevrene.slice().sort((a, b) => {
+  // Nemá-li projekt vlastní otevřený úkol, vezme se z podprojektů.
+  const nejblizsi = (seznam) => seznam.slice().sort((a, b) => {
     const da = pfDen((a.attributes || {}).deadline) || '9999', dbb = pfDen((b.attributes || {}).deadline) || '9999';
     return da.localeCompare(dbb) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
   })[0] || null;
-  const posledni = vse.reduce((m, e) => { const u = String(e.updated_at || ''); return u > m ? u : m; }, '');
-  const podprojekty = vse.filter(e => e.id !== p.id && pfMaAspekt(e, 'Project')).length;
+  const dalsi = nejblizsi(otevrene) || nejblizsi(otevreneVPodprojektech);
+  const posledni = cely.reduce((m, e) => { const u = String(e.updated_at || ''); return u > m ? u : m; }, '');
+  const podprojekty = db.entities.filter(e => !e.archived && e.id !== p.id && pfMaAspekt(e, 'Project') &&
+    (e.links || []).some(l => l.type === 'partOf' && l.to === p.id)).length;
+  const nadrazene = (p.links || []).filter(l => l.type === 'partOf').map(l => findEntity(l.to))
+    .filter(x => x && !x.archived && pfMaAspekt(x, 'Project'));
   const termin = pfDen((p.attributes || {}).deadline);
   return {
     projekt: p, ukoly: ukoly.length, otevrene: otevrene, hotove: hotove, procento: procento,
-    poTerminu: poTerminu, dalsi: dalsi, posledni: posledni, podprojekty: podprojekty,
+    poTerminu: poTerminu, dalsi: dalsi, posledni: posledni, podprojekty: podprojekty, nadrazene: nadrazene,
+    otevreneVcetnePodprojektu: otevrene.length + otevreneVPodprojektech.length,
     termin: termin, terminProsel: !!termin && termin < dnes && !pfProjektSkoncil(p),
     dniTicha: posledni ? Math.floor((Date.now() - new Date(posledni).getTime()) / 86400000) : null,
     ids: ids, vse: vse
@@ -21062,7 +21089,7 @@ function pfSignaly(pf, souhrny, cile, dnes) {
     const p = s.projekt, st = pfStavProjektu(p);
     if (pfProjektSkoncil(p)) return;
     if (st === 'active' || st === '') {
-      if (s.otevrene.length === 0) out.push({ text: 'nemá další krok — žádný otevřený úkol', entita: p });
+      if (s.otevreneVcetnePodprojektu === 0) out.push({ text: 'nemá další krok — žádný otevřený úkol', entita: p });
       if (s.dniTicha !== null && s.dniTicha >= PF_TICHO_DNI) out.push({ text: 'ticho ' + s.dniTicha + ' dní', entita: p });
     }
     if (s.terminProsel) out.push({ text: 'po termínu projektu (' + fmtDate(s.termin) + ')', entita: p });
@@ -21098,6 +21125,7 @@ function pfKartaHtml(s, i, pocet, dnes, editace) {
   const p = s.projekt, a = p.attributes || {};
   let h = '<li class="pf-karta">' +
     '<h5 class="pf-karta-nazev">' + pfOdkaz(p) + '</h5>' +
+    (s.nadrazene.length ? '<p class="meta">Podprojekt: ' + s.nadrazene.map(x => escapeHtml(getDisplayTitle(x))).join(', ') + '</p>' : '') +
     '<p class="meta">' + escapeHtml(getStatusLabel(pfStavProjektu(p) || 'active')) +
       (s.podprojekty ? ' · ' + pfPocet(s.podprojekty, 'podprojekt', 'podprojekty', 'podprojektů') : '') +
       (s.ukoly ? ' · ' + s.hotove + ' z ' + (s.ukoly) + ' úkolů hotovo' : '') + '</p>' +
@@ -21138,7 +21166,7 @@ function pfCasovaOsaHtml(souhrny, dnes) {
     const a = s.projekt.attributes || {};
     const konec = pfDen(a.deadline);
     if (!konec) return null;
-    let zacatek = pfDen(a.start) || pfDen(s.projekt.created_at) || konec;
+    let zacatek = pfDen(a.project_start) || pfDen(s.projekt.created_at) || konec;
     if (zacatek > konec) zacatek = konec;
     return { s: s, od: zacatek, do: konec };
   }).filter(Boolean);
@@ -21176,21 +21204,12 @@ function renderPortfolioDashboard(pf) {
   let h = '<section class="pf-dashboard" aria-labelledby="pf-h"><h3 id="pf-h">🗂️ Portfolio</h3>';
 
   // --- Hlavička ---
-  const hlavicka = [];
-  if (a.mission) hlavicka.push('<p class="pf-poslani">' + escapeHtml(a.mission) + '</p>');
-  const udaje = [];
-  if (a.owner) {
-    const vl = findEntity(a.owner);
-    if (vl) udaje.push('<strong>Vlastník:</strong> ' + pfOdkaz(vl));
-  }
-  if (a.status) udaje.push('<strong>Stav:</strong> ' + escapeHtml(pfStavPortfoliaLabel(a.status)));
-  if (a.start || a.end) udaje.push('<strong>Období:</strong> ' + escapeHtml(a.start ? fmtDate(a.start) : '…') + ' – ' + escapeHtml(a.end ? fmtDate(a.end) : 'trvale'));
+  // Poslání, vlastník, stav a období jsou v atributech hned nad tímhle blokem,
+  // takže se tu neopakují. Navíc je jen příští revize vztažená k dnešku.
   const pristi = pfDen(a.next_review);
-  if (pristi) udaje.push('<strong>Příští revize:</strong> ' + (pristi < dnes
+  if (pristi) h += '<p><strong>Příští revize:</strong> ' + (pristi < dnes
     ? '<span class="pf-varovani">' + escapeHtml(fmtDate(pristi)) + ' (prošla)</span>'
-    : escapeHtml(pfRelativniDen(pristi, dnes))));
-  if (udaje.length) hlavicka.push('<ul class="pf-udaje">' + udaje.map(u => '<li>' + u + '</li>').join('') + '</ul>');
-  h += hlavicka.join('');
+    : escapeHtml(pfRelativniDen(pristi, dnes))) + '</p>';
 
   // --- Pruh zdraví ---
   const pocetVeSkupine = (stavy) => souhrny.filter(s => stavy.includes(pfStavProjektu(s.projekt))).length;
@@ -30406,6 +30425,30 @@ function uklidOdkazyPoSlouceni(novaDb) {
 // nedaly — při sporu by zmizela celá tabulka. `_rid` se doplní tiše při načtení
 // a při sloučení; starší verze aplikace klíč prostě ignoruje, protože sloupce se
 // berou z `db_fields`, ne z klíčů řádku.
+// Pole Začátek u projektu a Od/Do u portfolia se první den po nasazení portfolia
+// jmenovala start/end — stejně jako Začátek/Konec Události, jen s jiným typem
+// (datum × datum a čas). U entity, která je zároveň Projekt i Událost, by se tak
+// ve formuláři sešla dvě pole s jedním klíčem a uložení by čas události smazalo.
+// Proto vlastní klíče a tenhle převod hodnot zadaných pod starými klíči. Převádí
+// se jen holé datum u entity bez aspektu Událost a bez vlastního pole téhož jména.
+function prevedPoleProjektuAPortfolia(cilovaDb) {
+  let prevedeno = 0;
+  const jenDatum = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  ((cilovaDb && cilovaDb.entities) || []).forEach(e => {
+    const a = e && e.attributes;
+    const asp = (e && e.aspects) || [];
+    if (!a || asp.includes('Event')) return;
+    const vlastni = new Set((Array.isArray(e.customFields) ? e.customFields : []).map(f => f && f.key));
+    const presun = (z, na) => {
+      if (vlastni.has(z) || !jenDatum(a[z]) || a[na]) return;
+      a[na] = a[z]; delete a[z]; prevedeno++;
+    };
+    if (asp.includes('Project')) presun('start', 'project_start');
+    else if (asp.includes('Portfolio')) { presun('start', 'pf_od'); presun('end', 'pf_do'); }
+  });
+  return prevedeno;
+}
+
 function doplnIdRadkumDatabazi(cilovaDb) {
   let doplneno = 0;
   ((cilovaDb && cilovaDb.entities) || []).forEach(e => {
@@ -30599,6 +30642,7 @@ function ghPrevezmiSlouceni(jejich, vzdalenaSha, opts) {
   if (!db.customAspects) db.customAspects = [];
   (db.entities || []).forEach(e => { if (!e.comments) e.comments = []; if (!e.attachments) e.attachments = []; });
   doplnIdRadkumDatabazi(db);
+  prevedPoleProjektuAPortfolia(db);
 
   // Nový základ jsou **jejich** data, protože na ně ukazuje sha, kterou si teď
   // zapíšeme. Kdyby se sem dosadil sloučený stav, další ukládání by počítalo
@@ -31276,6 +31320,7 @@ const GH = {
       // Řádky databází dostanou identitu, jinak by se při sloučení nedaly
       // spárovat a při sporu by zmizela celá tabulka.
       doplnIdRadkumDatabazi(db);
+      prevedPoleProjektuAPortfolia(db);
       // Základ pro pozdější slučování je přesně to, co na GitHubu leží.
       ghZaklad(parsed);
       try { _ghZnamyCommit = await ghPosledniCommitSha(); }
@@ -35621,6 +35666,8 @@ body.theme-dark .pf-karta, body.theme-dark .pf-cil, body.theme-dark .pf-zdravi l
 .pf-karta-nazev { margin: 0 0 0.2em; font-size: 1.05em; }
 .pf-karta p { margin: 0.2em 0; }
 .pf-progres { margin: 0.3em 0; }
+.pf-progres .progress-bar-label { color: #111; text-shadow: 0 0 3px #fff, 0 0 2px #fff; }
+body.theme-dark .pf-progres .progress-bar-label { color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .pf-karta-akce { display: flex; gap: 0.3em; margin-top: 0.4em; }
 .pf-drobecky ul { list-style: none; padding: 0; margin: 0.5em 0; }
 .pf-osa { list-style: none; padding: 0; margin: 0.5em 0; }
@@ -36188,7 +36235,7 @@ const ASPECTS = {
     { key: 'status', label: 'Stav', type: 'select',
       options: ['active','planned','paused','done','archived'],
       optionLabels: { active:'Aktivní', planned:'Plánovaný', paused:'Pozastavený', done:'Dokončený', archived:'Archivovaný' } },
-    { key: 'start', label: 'Začátek', type: 'date' },
+    { key: 'project_start', label: 'Začátek', type: 'date' },
     { key: 'deadline', label: 'Termín', type: 'date' },
     { key: 'goal', label: 'Cíl', type: 'textarea' },
     { key: 'budget', label: 'Rozpočet', type: 'number' }
@@ -36202,8 +36249,8 @@ const ASPECTS = {
     { key: 'status', label: 'Stav', type: 'select',
       options: ['active','paused','closed'],
       optionLabels: { active:'Aktivní', paused:'Pozastavené', closed:'Uzavřené' } },
-    { key: 'start', label: 'Od', type: 'date' },
-    { key: 'end', label: 'Do (prázdné = trvale)', type: 'date' },
+    { key: 'pf_od', label: 'Od', type: 'date' },
+    { key: 'pf_do', label: 'Do (prázdné = trvale)', type: 'date' },
     { key: 'review_every', label: 'Rytmus revize', type: 'select',
       options: ['weekly','monthly','quarterly','halfyear','yearly'],
       optionLabels: { weekly:'Týdně', monthly:'Měsíčně', quarterly:'Čtvrtletně', halfyear:'Pololetně', yearly:'Ročně' } },
@@ -38242,7 +38289,7 @@ function getEntityDetailsHtml(e) {
     if (a.end) parts.push('<strong>Do:</strong> ' + escapeHtml(fmtDate(a.end)));
   }
   if (aspects.includes('Portfolio')) {
-    parts.push(escapeHtml(pfKratkySouhrn(entity)));
+    parts.push(escapeHtml(pfKratkySouhrn(e)));
     if (a.next_review) parts.push('<strong>Revize:</strong> ' + escapeHtml(fmtDate(a.next_review)));
   }
   if (aspects.includes('Goal')) {
@@ -42441,8 +42488,19 @@ function pfClenove(pf) {
 }
 function pfJeRevize(e) { return (e.tags || []).includes(PF_REVIZE_TAG); }
 // Projekty portfolia v uloženém pořadí (pf.portfolioPoradi), nové na konec podle názvu.
+// Patří sem i podprojekty: projekt, který je (i přes další projekty) součástí projektu
+// v portfoliu, se v portfoliu ukazuje jako každý jiný projekt.
 function pfProjekty(pf) {
-  const projekty = pfClenove(pf).filter(e => pfMaAspekt(e, 'Project'));
+  const ids = new Set(pfClenove(pf).filter(e => pfMaAspekt(e, 'Project')).map(e => e.id));
+  let zmena = ids.size > 0, straz = 0;
+  while (zmena && straz++ < 50) {
+    zmena = false;
+    db.entities.forEach(e => {
+      if (ids.has(e.id) || e.archived || e.id === pf.id || !pfMaAspekt(e, 'Project')) return;
+      if ((e.links || []).some(l => l.type === 'partOf' && ids.has(l.to))) { ids.add(e.id); zmena = true; }
+    });
+  }
+  const projekty = [...ids].map(findEntity).filter(e => e && !e.archived);
   const poradi = Array.isArray(pf.portfolioPoradi) ? pf.portfolioPoradi : [];
   const index = (id) => { const i = poradi.indexOf(id); return i < 0 ? 1e9 : i; };
   return projekty.sort((a, b) => (index(a.id) - index(b.id)) ||
@@ -42456,13 +42514,16 @@ function pfRevize(pf) {
   return pfClenove(pf).filter(pfJeRevize).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
 }
 // Projekt se vším, co je do něj (i přes mezičlánky) zařazené vazbou partOf.
-function pfPodstrom(idProjektu) {
+// S bezPodprojektu se do podprojektů nesestupuje — ty mají v portfoliu vlastní kartu
+// a jejich úkoly se tak nepočítají dvakrát.
+function pfPodstrom(idProjektu, bezPodprojektu) {
   const out = new Set([idProjektu]);
   let zmena = true, straz = 0;
   while (zmena && straz++ < 50) {
     zmena = false;
     db.entities.forEach(e => {
       if (out.has(e.id) || e.archived) return;
+      if (bezPodprojektu && pfMaAspekt(e, 'Project')) return;
       if ((e.links || []).some(l => l.type === 'partOf' && out.has(l.to))) { out.add(e.id); zmena = true; }
     });
   }
@@ -42470,27 +42531,38 @@ function pfPodstrom(idProjektu) {
 }
 // Souhrn jednoho projektu pro kartu i pro souhrn portfolia.
 function pfSouhrnProjektu(p, dnes) {
-  const ids = pfPodstrom(p.id);
+  // Vlastní úkoly projektu (bez podprojektů) se počítají do postupu a souhrnu;
+  // celý strom i s podprojekty jen pro poslední aktivitu a náhradní další krok.
+  const ids = pfPodstrom(p.id, true);
   const vse = [...ids].map(findEntity).filter(Boolean);
+  const cely = [...pfPodstrom(p.id, false)].map(findEntity).filter(Boolean);
   const ukoly = vse.filter(e => e.id !== p.id && pfMaAspekt(e, 'Task'));
   const stavU = (t) => String((t.attributes || {}).status || 'todo');
-  const otevrene = ukoly.filter(t => stavU(t) !== 'done' && stavU(t) !== 'cancelled');
+  const jeOtevreny = (t) => stavU(t) !== 'done' && stavU(t) !== 'cancelled';
+  const otevrene = ukoly.filter(jeOtevreny);
+  const otevreneVPodprojektech = cely.filter(e => !ids.has(e.id) && pfMaAspekt(e, 'Task') && jeOtevreny(e));
   const hotove = ukoly.filter(t => stavU(t) === 'done').length;
   const zrusene = ukoly.filter(t => stavU(t) === 'cancelled').length;
   const jmenovatel = ukoly.length - zrusene;
   const procento = jmenovatel > 0 ? Math.round(hotove / jmenovatel * 100) : null;
   const poTerminu = otevrene.filter(t => { const d = pfDen((t.attributes || {}).deadline); return d && d < dnes; });
   // Další krok: otevřený úkol s nejbližším termínem, bez termínu až za nimi.
-  const dalsi = otevrene.slice().sort((a, b) => {
+  // Nemá-li projekt vlastní otevřený úkol, vezme se z podprojektů.
+  const nejblizsi = (seznam) => seznam.slice().sort((a, b) => {
     const da = pfDen((a.attributes || {}).deadline) || '9999', dbb = pfDen((b.attributes || {}).deadline) || '9999';
     return da.localeCompare(dbb) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
   })[0] || null;
-  const posledni = vse.reduce((m, e) => { const u = String(e.updated_at || ''); return u > m ? u : m; }, '');
-  const podprojekty = vse.filter(e => e.id !== p.id && pfMaAspekt(e, 'Project')).length;
+  const dalsi = nejblizsi(otevrene) || nejblizsi(otevreneVPodprojektech);
+  const posledni = cely.reduce((m, e) => { const u = String(e.updated_at || ''); return u > m ? u : m; }, '');
+  const podprojekty = db.entities.filter(e => !e.archived && e.id !== p.id && pfMaAspekt(e, 'Project') &&
+    (e.links || []).some(l => l.type === 'partOf' && l.to === p.id)).length;
+  const nadrazene = (p.links || []).filter(l => l.type === 'partOf').map(l => findEntity(l.to))
+    .filter(x => x && !x.archived && pfMaAspekt(x, 'Project'));
   const termin = pfDen((p.attributes || {}).deadline);
   return {
     projekt: p, ukoly: ukoly.length, otevrene: otevrene, hotove: hotove, procento: procento,
-    poTerminu: poTerminu, dalsi: dalsi, posledni: posledni, podprojekty: podprojekty,
+    poTerminu: poTerminu, dalsi: dalsi, posledni: posledni, podprojekty: podprojekty, nadrazene: nadrazene,
+    otevreneVcetnePodprojektu: otevrene.length + otevreneVPodprojektech.length,
     termin: termin, terminProsel: !!termin && termin < dnes && !pfProjektSkoncil(p),
     dniTicha: posledni ? Math.floor((Date.now() - new Date(posledni).getTime()) / 86400000) : null,
     ids: ids, vse: vse
@@ -42542,7 +42614,7 @@ function pfSignaly(pf, souhrny, cile, dnes) {
     const p = s.projekt, st = pfStavProjektu(p);
     if (pfProjektSkoncil(p)) return;
     if (st === 'active' || st === '') {
-      if (s.otevrene.length === 0) out.push({ text: 'nemá další krok — žádný otevřený úkol', entita: p });
+      if (s.otevreneVcetnePodprojektu === 0) out.push({ text: 'nemá další krok — žádný otevřený úkol', entita: p });
       if (s.dniTicha !== null && s.dniTicha >= PF_TICHO_DNI) out.push({ text: 'ticho ' + s.dniTicha + ' dní', entita: p });
     }
     if (s.terminProsel) out.push({ text: 'po termínu projektu (' + fmtDate(s.termin) + ')', entita: p });
@@ -42578,6 +42650,7 @@ function pfKartaHtml(s, i, pocet, dnes, editace) {
   const p = s.projekt, a = p.attributes || {};
   let h = '<li class="pf-karta">' +
     '<h5 class="pf-karta-nazev">' + pfOdkaz(p) + '</h5>' +
+    (s.nadrazene.length ? '<p class="meta">Podprojekt: ' + s.nadrazene.map(x => escapeHtml(getDisplayTitle(x))).join(', ') + '</p>' : '') +
     '<p class="meta">' + escapeHtml(getStatusLabel(pfStavProjektu(p) || 'active')) +
       (s.podprojekty ? ' · ' + pfPocet(s.podprojekty, 'podprojekt', 'podprojekty', 'podprojektů') : '') +
       (s.ukoly ? ' · ' + s.hotove + ' z ' + (s.ukoly) + ' úkolů hotovo' : '') + '</p>' +
@@ -42618,7 +42691,7 @@ function pfCasovaOsaHtml(souhrny, dnes) {
     const a = s.projekt.attributes || {};
     const konec = pfDen(a.deadline);
     if (!konec) return null;
-    let zacatek = pfDen(a.start) || pfDen(s.projekt.created_at) || konec;
+    let zacatek = pfDen(a.project_start) || pfDen(s.projekt.created_at) || konec;
     if (zacatek > konec) zacatek = konec;
     return { s: s, od: zacatek, do: konec };
   }).filter(Boolean);
@@ -42656,21 +42729,12 @@ function renderPortfolioDashboard(pf) {
   let h = '<section class="pf-dashboard" aria-labelledby="pf-h"><h3 id="pf-h">🗂️ Portfolio</h3>';
 
   // --- Hlavička ---
-  const hlavicka = [];
-  if (a.mission) hlavicka.push('<p class="pf-poslani">' + escapeHtml(a.mission) + '</p>');
-  const udaje = [];
-  if (a.owner) {
-    const vl = findEntity(a.owner);
-    if (vl) udaje.push('<strong>Vlastník:</strong> ' + pfOdkaz(vl));
-  }
-  if (a.status) udaje.push('<strong>Stav:</strong> ' + escapeHtml(pfStavPortfoliaLabel(a.status)));
-  if (a.start || a.end) udaje.push('<strong>Období:</strong> ' + escapeHtml(a.start ? fmtDate(a.start) : '…') + ' – ' + escapeHtml(a.end ? fmtDate(a.end) : 'trvale'));
+  // Poslání, vlastník, stav a období jsou v atributech hned nad tímhle blokem,
+  // takže se tu neopakují. Navíc je jen příští revize vztažená k dnešku.
   const pristi = pfDen(a.next_review);
-  if (pristi) udaje.push('<strong>Příští revize:</strong> ' + (pristi < dnes
+  if (pristi) h += '<p><strong>Příští revize:</strong> ' + (pristi < dnes
     ? '<span class="pf-varovani">' + escapeHtml(fmtDate(pristi)) + ' (prošla)</span>'
-    : escapeHtml(pfRelativniDen(pristi, dnes))));
-  if (udaje.length) hlavicka.push('<ul class="pf-udaje">' + udaje.map(u => '<li>' + u + '</li>').join('') + '</ul>');
-  h += hlavicka.join('');
+    : escapeHtml(pfRelativniDen(pristi, dnes))) + '</p>';
 
   // --- Pruh zdraví ---
   const pocetVeSkupine = (stavy) => souhrny.filter(s => stavy.includes(pfStavProjektu(s.projekt))).length;

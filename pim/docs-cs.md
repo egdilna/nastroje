@@ -1301,8 +1301,9 @@ projektům pořadí a ukazuje, jak se jim daří.
 
 Portfolio je entita s aspektem **Portfolio**. Do portfolia se zařazuje obyčejnou vazbou
 **„je součástí"** — projekt, cíl i podklad (dokument, poznámka…) stejně. Projekt může být
-ve víc portfoliích najednou. Podprojekt patří do portfolia přes svůj nadřazený projekt,
-zařazovat ho zvlášť není potřeba.
+ve víc portfoliích najednou. **Podprojekt** (projekt, který je součástí projektu v portfoliu,
+i přes víc úrovní) patří do portfolia sám od sebe a ukazuje se v něm jako každý jiný projekt —
+s vlastní kartou, v souhrnu, na časové ose i v revizi. Zařazovat ho zvlášť není potřeba.
 
 ### Atributy
 
@@ -1321,7 +1322,8 @@ osu) a **Rozpočet**.
 
 ### Detail portfolia
 
-- **Hlavička** — poslání, vlastník, stav, období a příští revize (prošlá je zvýrazněná).
+- Poslání, vlastník, stav a období jsou v atributech nahoře; v portfoliu je navíc **příští
+  revize** vztažená k dnešku (prošlá je zvýrazněná).
 - **Souhrn** — kolik projektů běží, je plánovaných, pozastavených a hotových, otevřené
   úkoly, úkoly po termínu a nejbližší termín. Pod tím součet rozpočtů projektů proti
   rozpočtu portfolia.
@@ -1329,8 +1331,10 @@ osu) a **Rozpočet**.
   aktivity 21 a víc dní, projekt nebo úkoly po termínu, cíl, ke kterému nepřispívá žádný
   projekt, a prošlá revize.
 - **Karty projektů** ve skupinách *Běží / Plánované / Pozastavené*. Na kartě je stav,
-  počet podprojektů, postup (hotové úkoly z celého projektu včetně podprojektů), termín,
-  **další krok** (otevřený úkol s nejbližším termínem), poslední aktivita a rozpočet.
+  u podprojektu jeho nadřazený projekt, počet podprojektů, postup (hotové **vlastní** úkoly
+  projektu — úkoly podprojektů se počítají na jejich kartách, ne dvakrát), termín,
+  **další krok** (vlastní otevřený úkol s nejbližším termínem, a když žádný není, úkol
+  z podprojektu), poslední aktivita (i v podprojektech) a rozpočet.
   Šipkami ↑ ↓ se projekty řadí podle priority; pořadí se uloží do portfolia.
 - **Cíle** — cíle zařazené do portfolia a projekty, které k nim přispívají. Projekt
   přispívá k cíli, když mezi nimi vede **jakákoli vazba** (kterýmkoli směrem). Postup cíle
