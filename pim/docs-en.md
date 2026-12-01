@@ -1321,7 +1321,9 @@ projects an order and shows how they are doing.
 A portfolio is an entity with the **Portfolio** aspect. Things go into a portfolio through
 an ordinary **"part of"** link — projects, goals and supporting material (documents,
 notes…) alike. A project can be in several portfolios at once. A subproject belongs to the
-portfolio through its parent project; it doesn't need its own link.
+portfolio on its own (also across several levels) and shows up there like any other
+project — with its own card, in the summary, on the timeline and in the review. It doesn't
+need its own link.
 
 ### Attributes
 
@@ -1340,7 +1342,8 @@ the timeline) and a **Budget**.
 
 ### Portfolio detail
 
-- **Header** — mission, owner, status, period and next review (highlighted when overdue).
+- Mission, owner, status and period are in the attributes at the top; the portfolio adds the
+  **next review** relative to today (highlighted when overdue).
 - **Summary** — how many projects are running, planned, paused and done, open tasks,
   overdue tasks and the nearest deadline; below it the projects' total budget against the
   portfolio budget.
@@ -1348,9 +1351,10 @@ the timeline) and a **Budget**.
   21 days or more, a project or tasks past the deadline, a goal no project contributes to,
   and an overdue review.
 - **Project cards** grouped as *Running / Planned / Paused*. Each card shows status, the
-  number of subprojects, progress (done tasks across the whole project including
-  subprojects), deadline, the **next step** (the open task with the nearest deadline), last
-  activity and budget. The ↑ ↓ buttons order projects by priority; the order is saved in the
+  parent project for a subproject, the number of subprojects, progress (the project's **own**
+  done tasks — subprojects' tasks count on their own cards, never twice), deadline, the
+  **next step** (the project's own open task with the nearest deadline, or one from a
+  subproject when it has none), last activity (subprojects included) and budget. The ↑ ↓ buttons order projects by priority; the order is saved in the
   portfolio.
 - **Goals** — goals in the portfolio and the projects contributing to them. A project
   contributes to a goal when **any link** connects them (in either direction). A goal's

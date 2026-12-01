@@ -823,7 +823,20 @@ a `pim/testy/rychle-projekty.mjs` (kanárci na ostatní entity).
 Aspekt `Portfolio` sdružuje projekty. **Zařazení je obyčejná vazba `partOf`** na portfolio
 (projekt, cíl i podklad) — žádné nové pole v datech kromě `pf.portfolioPoradi` (pořadí
 projektů, pole id). Projekt přispívá k cíli, když mezi nimi vede **jakákoli** vazba.
-Podprojekt patří do portfolia přes nadřazený projekt (`pfCestyProjektu`).
+**Podprojekty patří do portfolia samy** (`pfProjekty` bere projekty tranzitivně přes
+`partOf` mezi projekty) a mají vlastní kartu. Proto `pfPodstrom(id, true)` do podprojektů
+nesestupuje — každý úkol se počítá jen na kartě svého nejbližšího projektu, jinak by se
+v souhrnu sčítal dvakrát. Celý strom se bere jen na poslední aktivitu, náhradní další krok
+a signál „nemá další krok". Drobečky v projektu staví `pfCestyProjektu`.
+
+Klíče polí: Projekt `project_start`, Portfolio `pf_od` / `pf_do`. **Ne `start` / `end`** —
+ty má Událost s typem datum a čas, a u entity se dvěma aspekty by se ve formuláři sešla
+dvě pole s jedním klíčem. První den po nasazení klíče `start`/`end` byly;
+`prevedPoleProjektuAPortfolia()` při načtení a sloučení převede hodnoty pod nové klíče.
+
+**Nový aspekt = kouřový test všech pohledů** (`pim/testy/vsechny-pohledy.mjs`). První verze
+portfolia shodila pohled Vše (řádek sahal na neexistující proměnnou) a žádný test si toho
+nevšiml, protože žádný nevykresloval seznam s entitou toho aspektu.
 
 Kód je ve dvou blocích nad `renderProjectDashboard()`:
 

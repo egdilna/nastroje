@@ -48,6 +48,7 @@ upravte v `lib.mjs`.
 | `sekce-detailu.mjs` | Rozbalené sekce detailu a odškrtávání úkolů ze seznamu Nedokončené položky (na řádek, ne na pořadí). |
 | `rychle-aspekty.mjs` | Rychlá úprava aspektů entity (klávesa K, tlačítko 🧩 Aspekty): pevná nabídka bez zakládání nových, popisky s ikonou, a že odebraný aspekt nemaže hodnoty polí. |
 | `rychle-projekty.mjs` | Rychlá úprava projektů entity (klávesa P, tlačítko 📁 Projekty): zaškrtnutí = vazba partOf; ostatní vazby, archivovaný projekt a kanárci zůstávají, projekt nenabízí sebe ani potomka. |
+| `vsechny-pohledy.mjs` | Kouřový test: entita s každým vestavěným aspektem, každý pohled routeru a detail každé entity v aplikaci i ve vygenerovaném prohlížeči. Chytá výjimky, které se projeví jen s určitým aspektem v datech. |
 | `portfolio.mjs` | Portfolio: souhrn a signály, karty projektů (podstrom, další krok), drobečky v projektu, rychlé přidání, pořadí, revize, přehled, paleta, rychlý úkol a detail ve statickém prohlížeči. |
 | `rychle-tagy.mjs` | Rychlá úprava tagů entity (klávesa L, tlačítko 🏷 Tagy): řazení seznamu, filtr, nový tag, a že se do dat nesáhne dřív než na Uložit. |
 | `tagova-matice.mjs` | Tagy vazeb: řádky, sloupce, a hlavně že se do dat nesáhne dřív než na Uložit. |

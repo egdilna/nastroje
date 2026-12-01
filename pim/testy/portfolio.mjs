@@ -23,6 +23,7 @@ await nasypej(stranka, [
   { id: 'pc', title: 'Projekt Plán', aspects: ['Project'], attributes: { status: 'planned' }, links: [{ to: 'pf', type: 'partOf' }] },
   { id: 'pd', title: 'Projekt Hotový', aspects: ['Project'], attributes: { status: 'done' }, links: [{ to: 'pf', type: 'partOf' }] },
   { id: 'sub', title: 'Podprojekt Web', aspects: ['Project'], links: [{ to: 'pa', type: 'partOf' }] },
+  { id: 'sub2', title: 'Podpodprojekt Web', aspects: ['Project'], attributes: { status: 'paused' }, links: [{ to: 'sub', type: 'partOf' }] },
   { id: 't1', title: 'Úkol hotový', aspects: ['Task'], attributes: { status: 'done' }, links: [{ to: 'pa', type: 'partOf' }] },
   { id: 't2', title: 'Úkol pozdě', aspects: ['Task'], attributes: { status: 'todo', deadline: posun(-2) }, links: [{ to: 'sub', type: 'partOf' }] },
   { id: 't3', title: 'Úkol zítra', aspects: ['Task'], attributes: { status: 'todo', deadline: posun(1) }, links: [{ to: 'pa', type: 'partOf' }] },
@@ -37,20 +38,29 @@ await stranka.evaluate(() => { findEntity('pb').updated_at = new Date(Date.now()
 nadpis('Detail portfolia');
 await otevriDetail(stranka, 'pf');
 const text = await stranka.evaluate(() => (document.querySelector('.pf-dashboard') || {}).textContent || '');
-ok(s, text.includes('Kanarek-POSLANI'), 'hlavička ukazuje poslání');
-ok(s, text.includes('Jana Nováková'), 'a vlastníka');
+const celyDetail = await stranka.evaluate(() => document.getElementById('main').textContent);
+ok(s, celyDetail.includes('Kanarek-POSLANI') && celyDetail.split('Kanarek-POSLANI').length === 2, 'poslání je v detailu právě jednou');
+ok(s, celyDetail.includes('Jana Nováková'), 'vlastník je v detailu');
 const zdravi = await stranka.evaluate(() => Object.fromEntries([...document.querySelectorAll('.pf-zdravi li')]
   .map(li => [li.querySelector('.pf-zdravi-popis').textContent, li.querySelector('.pf-zdravi-cislo').textContent])));
-ok(s, zdravi['Běží'] === '2' && zdravi['Plánované'] === '1' && zdravi['Hotové'] === '1', 'pruh zdraví počítá projekty podle stavu', zdravi);
+ok(s, zdravi['Běží'] === '3' && zdravi['Plánované'] === '1' && zdravi['Pozastavené'] === '1' && zdravi['Hotové'] === '1',
+  'pruh zdraví počítá projekty podle stavu, i podprojekty', zdravi);
 ok(s, zdravi['Otevřené úkoly'] === '2' && zdravi['Úkoly po termínu'] === '1', 'a úkoly i z podprojektu', zdravi);
 const karty = await stranka.evaluate(() => [...document.querySelectorAll('.pf-karty .pf-karta-nazev')].map(h => h.textContent.trim()));
-ok(s, karty.join('|').includes('Projekt Web') && !karty.join('|').includes('Projekt Hotový') && !karty.join('|').includes('Podprojekt'),
-  'karty: jen přímé rozběhnuté projekty, hotový ne', karty);
-const karta = await stranka.evaluate(() => [...document.querySelectorAll('.pf-karta')].find(k => k.textContent.includes('Projekt Web')).textContent);
-ok(s, /Další krok:[^A-Za-z]*Úkol pozdě/.test(karta), 'další krok je úkol s nejbližším termínem (z podprojektu)', karta);
-ok(s, karta.includes('1 podprojekt') && karta.includes('1 z 3 úkolů hotovo'), 'karta počítá podprojekt a úkoly podstromu', karta);
+const kartyText = karty.join('|');
+ok(s, kartyText.includes('Projekt Web') && kartyText.includes('Podprojekt Web') && kartyText.includes('Podpodprojekt Web') &&
+  !kartyText.includes('Projekt Hotový'), 'karty: projekty i podprojekty (i o úroveň hlouběji), hotový ne', karty);
+const kartaDle = (nazev) => stranka.evaluate((nazev) => [...document.querySelectorAll('.pf-karty .pf-karta')]
+  .find(k => k.querySelector('.pf-karta-nazev').textContent.trim().replace(/^\W+/, '').startsWith(nazev)).textContent, nazev);
+const karta = await kartaDle('Projekt Web');
+ok(s, karta.includes('1 podprojekt') && karta.includes('1 z 2 úkolů hotovo'), 'karta projektu počítá jen vlastní úkoly, podprojekt zvlášť', karta);
+ok(s, /Další krok:[^A-Za-z]*Úkol zítra/.test(karta), 'další krok je vlastní úkol s nejbližším termínem', karta);
+const kartaSub = await kartaDle('Podprojekt Web');
+ok(s, kartaSub.includes('Podprojekt: Projekt Web') && /Další krok:[^A-Za-z]*Úkol pozdě/.test(kartaSub) && kartaSub.includes('0 z 1 úkolů'),
+  'karta podprojektu: nadřazený projekt, vlastní úkol a další krok', kartaSub);
 const signaly = await stranka.evaluate(() => [...document.querySelectorAll('.pf-signaly li')].map(li => li.textContent));
 ok(s, signaly.some(x => x.includes('Projekt Tichý') && x.includes('nemá další krok')), 'signál: projekt bez dalšího kroku', signaly);
+ok(s, signaly.some(x => x.includes('Podprojekt Web') && x.includes('1 úkol po termínu')), 'signál: úkol po termínu u podprojektu', signaly);
 ok(s, signaly.some(x => x.includes('Projekt Tichý') && x.includes('ticho')), 'signál: dlouhé ticho', signaly);
 ok(s, signaly.some(x => x.includes('Cíl Osamělý')), 'signál: cíl bez projektu', signaly);
 ok(s, !signaly.some(x => x.includes('Cíl Růst')), 'cíl propojený vazbou s projektem signál nemá', signaly);
@@ -65,6 +75,15 @@ nadpis('Drobečky v detailu projektu');
 await otevriDetail(stranka, 'sub');
 const drob = await stranka.evaluate(() => { const n = document.querySelector('.pf-drobecky'); return n ? n.textContent.replace(/\s+/g, ' ').trim() : ''; });
 ok(s, drob.includes('Klient Alfa › Projekt Web › Podprojekt Web'), 'podprojekt ukazuje cestu přes nadřazený projekt', drob);
+await otevriDetail(stranka, 'pf');
+const nabidka = await stranka.evaluate(() => [...document.querySelectorAll('#pf-existujici option')].map(o => o.value));
+ok(s, !nabidka.includes('sub') && !nabidka.includes('sub2') && nabidka.includes('jiny'), 'zařadit existující nenabízí podprojekty, které už v portfoliu jsou', nabidka);
+await stranka.evaluate(() => openQuickTask());
+await stranka.waitForTimeout(200);
+const vSkupine = await stranka.evaluate(() => [...document.querySelectorAll('#qt-project optgroup')]
+  .find(g => g.label.includes('Klient Alfa')).querySelectorAll('option').length);
+ok(s, vSkupine === 6, 'rychlý úkol: podprojekty jsou ve skupině portfolia', vSkupine);
+await stranka.evaluate(() => document.getElementById('dialog-quick-task').close());
 
 nadpis('Rychlé přidání a zařazení existujícího projektu');
 await otevriDetail(stranka, 'pf');
@@ -122,6 +141,22 @@ ok(s, skupiny[0] === '🗂️ Klient Alfa',
   'rychlý úkol seskupuje projekty podle portfolia', skupiny);
 await stranka.evaluate(() => document.getElementById('dialog-quick-task').close());
 
+nadpis('Převod polí start/end z první verze');
+const prevod = await stranka.evaluate(() => {
+  const d = { entities: [
+    { id: 'm1', aspects: ['Project'], attributes: { start: '2026-11-01' } },
+    { id: 'm2', aspects: ['Portfolio'], attributes: { start: '2026-01-01', end: '2026-12-31' } },
+    { id: 'm3', aspects: ['Project', 'Event'], attributes: { start: '2026-11-01T10:00' } },
+    { id: 'm4', aspects: ['Project'], attributes: { start: '2026-11-01' }, customFields: [{ key: 'start', type: 'date' }] }
+  ] };
+  const n = prevedPoleProjektuAPortfolia(d);
+  return { n, a: d.entities.map(e => JSON.stringify(e.attributes)) };
+});
+ok(s, prevod.n === 3 && prevod.a[0] === '{"project_start":"2026-11-01"}' && prevod.a[1] === '{"pf_od":"2026-01-01","pf_do":"2026-12-31"}',
+  'projekt i portfolio dostanou hodnoty pod novými klíči', prevod);
+ok(s, prevod.a[2].includes('"start":"2026-11-01T10:00"') && prevod.a[3].includes('"start"'),
+  'událost a vlastní pole start zůstanou nedotčené', prevod);
+
 nadpis('Statický prohlížeč');
 const html = await stranka.evaluate(() => buildStaticViewerHtml());
 const soubor = path.join(tmpdir(), 'pim-test-portfolio.html');
@@ -133,8 +168,8 @@ await s2.goto('file://' + soubor);
 await s2.waitForTimeout(1500);
 await s2.evaluate(() => { state.view = 'detail'; state.detailId = 'pf'; render(); });
 await s2.waitForTimeout(600);
-const vText = await s2.evaluate(() => (document.querySelector('.pf-dashboard') || {}).textContent || '');
-ok(s, vText.includes('Kanarek-POSLANI') && vText.includes('Projekt Web'), 'prohlížeč ukazuje detail portfolia');
+const vText = await s2.evaluate(() => document.getElementById('main').textContent + ((document.querySelector('.pf-dashboard') || {}).textContent ? '' : 'BEZ-DASHBOARDU'));
+ok(s, vText.includes('Kanarek-POSLANI') && vText.includes('Projekt Web') && !vText.includes('BEZ-DASHBOARDU'), 'prohlížeč ukazuje detail portfolia');
 ok(s, await s2.evaluate(() => !document.getElementById('pf-revize') && !document.getElementById('pf-nova-nazev')), 'bez editačních prvků');
 await s2.evaluate(() => { state.view = 'detail'; state.detailId = 'sub'; render(); });
 await s2.waitForTimeout(500);
