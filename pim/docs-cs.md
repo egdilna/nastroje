@@ -69,8 +69,8 @@ Aspekt je „role" entity. Můžete jich přiřadit libovolný počet:
 |---|---|
 | **Úkol** | Termín, stav, datum dokončení, priorita, energie |
 | **Událost** | Začátek, konec, místo, program — **plus sekce „Úkoly schůzky"** |
-| **Projekt** | Dashboard se sekcemi pro úkoly, cíle, dokumenty atd. |
-| **Portfolio** | Sdružuje související projekty: souhrn, signály, karty projektů, cíle, časová osa, revize (viz níže). |
+| **Projekt** | Stav (Aktivní, Plánovaný, Pozastavený, Dokončený, Archivovaný), začátek, termín, cíl, rozpočet. Dashboard se sekcemi pro úkoly, cíle, dokumenty atd.; je-li projekt v portfoliu, nahoře cesta *Portfolio › nadřazený projekt › projekt* |
+| **Portfolio** | Poslání, druh, vlastník, stav, období od–do, rytmus revize, příští a poslední revize, rozpočet. Sdružuje související projekty i jejich podprojekty: souhrn, signály, karty projektů, cíle, časová osa, revize (viz kapitola Portfolio) |
 | **Plán** | WBS tabulka úkolů s termíny, předchůdci, stavy, propojením s entitami |
 | **Tracker** | Hodnota, jednotka, cíl, historie změn. V detailu se hodnota mění tlačítky −10, −1, +1, +10 (násobky kroku) a zapíše se až tlačítkem „💾 Uložit hodnotu" — volitelně s poznámkou; „Zahodit" změnu zruší |
 | **Diagram** | PlantUML zdroj + náhled, kopírovací akce |
@@ -1279,6 +1279,9 @@ U entity s aspektem **Projekt** se automaticky generuje dashboard se sekcemi:
 - atd.
 
 Pod každou sekcí je rychlá akce pro přidání nového dítěte projektu.
+
+Je-li projekt součástí portfolia (přímo, nebo přes nadřazený projekt), ukazuje se nad dashboardem
+cesta *🗂️ Portfolio › nadřazený projekt › projekt* s odkazy — viz kapitola Portfolio.
 
 ### Kanban úkolů
 
