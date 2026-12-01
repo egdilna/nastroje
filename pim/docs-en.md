@@ -70,8 +70,8 @@ An aspect is a "role" of an entity. You can assign any number:
 |---|---|
 | **Task** | Deadline, status, completion date, priority, energy |
 | **Event** | Start, end, location, agenda — **plus a "Meeting tasks" section** |
-| **Project** | Dashboard with sections for tasks, goals, documents, etc. |
-| **Portfolio** | Groups related projects: summary, signals, project cards, goals, timeline, review (see below). |
+| **Project** | Status (Active, Planned, Paused, Done, Archived), start, deadline, goal, budget. Dashboard with sections for tasks, goals, documents, etc.; when the project is in a portfolio, the path *Portfolio › parent project › project* is shown at the top |
+| **Portfolio** | Mission, kind, owner, status, period from–to, review rhythm, next and last review, budget. Groups related projects and their subprojects: summary, signals, project cards, goals, timeline, review (see the Portfolio chapter) |
 | **Plan** | WBS task table with deadlines, predecessors, statuses, entity linking |
 | **Tracker** | Value, unit, target, change history. In the detail view the value is changed with −10, −1, +1, +10 buttons (multiples of the step) and is written only by „💾 Uložit hodnotu" (Save value), optionally with a note; „Zahodit" (Discard) cancels it |
 | **Diagram** | PlantUML source + preview, copy actions |
@@ -1298,6 +1298,9 @@ For an entity with the **Project** aspect, a dashboard is automatically generate
 - etc.
 
 Below each section is a quick-add action for a new project child.
+
+When the project is part of a portfolio (directly or through a parent project), the path
+*🗂️ Portfolio › parent project › project* with links is shown above the dashboard — see the Portfolio chapter.
 
 ### Task kanban
 
