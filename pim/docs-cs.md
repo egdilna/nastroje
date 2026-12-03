@@ -1596,7 +1596,9 @@ zrovna nic rozdělaného nemáte, přebírá se cizí verze rovnou — spor tam 
 | oba jste sáhli na totéž pole | sloučí se, vaše verze vyhraje — a **ukáže se pruh** |
 | druhý smazal, vy upravili | entita zůstane — a **ukáže se pruh** |
 | máte otevřený dialog | počká se, až ho zavřete |
-| máte otevřenou editaci | sloučí se, ale obrazovka se nepřekreslí — nepřijdete o kurzor |
+| máte otevřenou editaci | sloučí se, ale obrazovka se nepřekreslí — nepřijdete o kurzor; co píšete dál, se uloží |
+| druhý změnil tělo nebo název entity, kterou máte otevřenou (a vy jste na ně nesáhli) | jeho změna se doplní přímo do editoru, ať ji další stisk klávesy nepřepíše |
+| druhý smazal entitu, kterou máte otevřenou | entita zůstane — a **ukáže se pruh** |
 | okno je na pozadí | nic; sloučí se po návratu |
 | na té cestě je **jiný soubor** (ani jedna společná entita) | **nesloučí se** a napíše se to do stavového řádku |
 

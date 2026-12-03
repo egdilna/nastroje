@@ -334,6 +334,28 @@ Pravidla, která se nesmí porušit:
 8. **Pole bez identity prvků se neslučuje po pozici.** Zapíše se spor a vyhraje
    ukládající; míchání podle indexu by řádky rozjelo.
 
+9. **Sloučený stav se přelévá do stávajících objektů** (`prenesNaMisto`), nová `db` se
+   nedosazuje. Editor detailu, editor sekce, komentáře i databáze si drží **odkaz na
+   objekt entity** z doby vykreslení a píšou do něj (`e.body = ta.value`). Dokud sloučení
+   skládalo nové objekty, psal otevřený editor do entity, která v `db` už nebyla, a nejbližší
+   překreslení (vložení wiki odkazu, includu, nové entity) postavilo editor znovu z `db` —
+   nové entity zůstaly, tělo, odkud vznikly, zmizelo (hlášeno od uživatele). Entity a prvky
+   polí se párují podle `id` / `_rid` / `ts`, vnořené objekty po klíčích. Totéž dělá
+   `syncPrevezmiData` (data z druhého okna).
+10. **Mezipaměť `stabilniJson` platí jen po dobu jednoho sloučení** — `slucDb` ji na začátku
+   zahodí. Entity se mění na místě, takže výsledek z minulého sloučení u téhož objektu lhal:
+   moje úprava vypadala jako „beze změny proti základu" a přebila ji cizí verze.
+11. **Otevřený editor po sloučení** (`ghObnovOtevrenyEditor`): pole, která zapisují celou
+   hodnotu z DOM (název, tělo), se srovnají s daty. Rozdíl vznikne, jen když druhý změnil
+   pole, na které jsem nesáhl — bez srovnání by ho první stisk klávesy přepsal. Entita
+   otevřená v editoru (`ghEditovanaEntita`) se při cizím smazání **vrátí** a ohlásí v pruhu.
+   **Editor sekce** si pamatuje tělo při otevření; když se mezitím změnilo, hledá sekci
+   při uložení znovu podle úrovně a nadpisu (a když ji jednoznačně nenajde, neuloží a řekne
+   to) — staré pozice by rozsekaly cizí text.
+
+Hlídá to `pim/testy/soubeh-editace.mjs` (skutečné psaní do editoru, cizí commit,
+překreslení, Hotovo, obsah serveru).
+
 ### Změna během nahrávání: nahrávání trvá, uživatel pracuje dál
 
 Nahrávání celého souboru trvá u větší báze i desítky sekund a snímek obsahu
@@ -376,7 +398,8 @@ rozdělanou práci, jen přidává.
 - **Odkládá se jen to, co by překáželo.** Otevřený dialog → `_ghSlouceniPoDialogu`
   a dohoní to tick kontroly (`ghDokonciOdlozeneSlouceni` porovnává sha **souboru**, ne
   commitu, takže se odložené sloučení dohojí i po zapamatování cizího commitu). Otevřený
-  editor překážka není: slučuje se, ale nepřekresluje (`syncMuzePrevzit`).
+  editor překážka není: slučuje se, ale nepřekresluje (`syncMuzePrevzit`) — a díky
+  `prenesNaMisto` editor dál píše do živých dat.
 - **Jediná otázka, která zbyla, je jiný soubor na té cestě** (`jeJinyProjekt`: ani jedno
   společné id entity). Hlásí se **jednou na danou sha**, jinak by to při tempu 20 s psalo
   do stavového řádku pořád.

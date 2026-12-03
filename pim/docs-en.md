@@ -1613,7 +1613,9 @@ arise there.
 | you both touched the same field | merged, your version wins — and a **banner appears** |
 | the other deleted, you edited | the entity is kept — and a **banner appears** |
 | you have a dialog open | it waits until you close it |
-| you are editing | it merges, but the screen is not redrawn — you keep your cursor |
+| you are editing | it merges, but the screen is not redrawn — you keep your cursor; whatever you type next is saved |
+| the other person changed the body or title of the entity you have open (and you did not touch them) | their change is filled straight into the editor so your next keystroke does not overwrite it |
+| the other person deleted the entity you have open | the entity stays — and **a bar is shown** |
 | the window is in the background | nothing; it merges when you come back |
 | there is **a different file** at that path (not one entity in common) | **no merge**, and it is written into the status line |
 
