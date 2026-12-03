@@ -2665,7 +2665,9 @@ function syncZprava(m) {
 function syncPrevezmiData(nova, zdroj) {
   _syncPrebirani = true;
   try {
-    db = nova;
+    // Přelít do stávajících objektů (viz `prenesNaMisto`) — otevřený editor
+    // jinak píše do entity, která v datech už není.
+    db = (db && Array.isArray(db.entities) && typeof prenesNaMisto === 'function') ? prenesNaMisto(db, nova) : nova;
     if (!db.tags) db.tags = [];
     if (!db.savedViews) db.savedViews = [];
     if (!db.customTemplates) db.customTemplates = [];
@@ -22435,6 +22437,10 @@ function openSectionEditor(entity, sectionIdx) {
   const sections = extractSectionsFlat(entity.body || '');
   const sec = sections[sectionIdx];
   if (!sec) return;
+  // Tělo v okamžiku otevření. Sloučení s GitHubem může mezitím do téže entity
+  // přinést cizí změnu těla a pozice sekce (`sec.start`/`sec.end`) by pak ukazovaly
+  // jinam — uložení by rozsekalo cizí text. Při uložení se proto sekce hledá znovu.
+  const bodyPriOtevreni = entity.body || '';
   state._secEditIdx = sectionIdx;
   // Najít nadpis v rendered HTML
   const wrap = document.getElementById('body-rendered');
@@ -22533,8 +22539,28 @@ function openSectionEditor(entity, sectionIdx) {
     if (!/^#{1,6}\s+/.test(newText.trim())) {
       if (!confirm('Sekce nezačíná Markdown nadpisem (# …). Opravdu uložit? Mohlo by se rozbít rozdělení sekcí.')) return;
     }
-    const before = entity.body.slice(0, sec.start);
-    const after = entity.body.slice(sec.end);
+    // Živá entita: obsluha si drží objekt z doby otevření, ale ten může být
+    // mezitím nahrazen (převzetí dat z druhého okna).
+    entity = findEntity(entity.id) || entity;
+    const telo = entity.body || '';
+    let cil = sec;
+    if (telo !== bodyPriOtevreni) {
+      // Někdo jiný mezitím změnil tělo — sekci najít znovu podle nadpisu.
+      const nove = extractSectionsFlat(telo);
+      const sedi = (x) => x && x.level === sec.level && x.heading === sec.heading;
+      cil = sedi(nove[sectionIdx]) ? nove[sectionIdx] : null;
+      if (!cil) {
+        const shody = nove.filter(sedi);
+        cil = shody.length === 1 ? shody[0] : null;
+      }
+      if (!cil) {
+        alertMsg('Tělo entity mezitím změnil někdo jiný a sekci „' + sec.heading + '" se v něm nepodařilo jednoznačně najít. Text sekce zůstává v editoru — zkopírujte si ho a vložte ručně.');
+        state._secEditIdx = sectionIdx;
+        return;
+      }
+    }
+    const before = telo.slice(0, cil.start);
+    const after = telo.slice(cil.end);
     // Před nadpisem: prázdný řádek (kromě úplného začátku těla)
     // Smazat všechny trailing newlines z `before` a doplnit přesně 2 (= jedna prázdná řádka),
     // pokud `before` není prázdné. Pokud je prázdné (sekce je první), neřešíme.
@@ -30109,7 +30135,12 @@ function hlubokaKopieDat(x) {
 // pořadím klíčů nevyrobí falešný spor. Výsledky se pamatují ve WeakMapě — každý
 // objekt se tak při jednom sloučení serializuje nejvýš jednou, i když se porovnává
 // vůči základu i vůči cizí verzi.
-const _stabilniJsonCache = new WeakMap();
+// Mezipaměť platí **jen po dobu jednoho sloučení** (`slucDb` ji na začátku zahodí).
+// Entity se v aplikaci mění na místě (`e.body = …`), takže výsledek zapamatovaný
+// při minulém sloučení by u téhož objektu lhal: úprava by vypadala jako „beze
+// změny proti základu" a sloučení by ji přebilo cizí verzí nebo zahodilo se
+// smazáním na druhé straně.
+let _stabilniJsonCache = new WeakMap();
 function stabilniJson(x) {
   if (x !== null && typeof x === 'object') {
     const hotovo = _stabilniJsonCache.get(x);
@@ -30318,6 +30349,83 @@ function getDisplayTitleBezpecne(e) {
   catch (err) { return e.title || ''; }
 }
 
+// === SLOUČENÝ STAV SE PŘENÁŠÍ DO STÁVAJÍCÍCH OBJEKTŮ ===
+// Editor detailu, editor sekce, komentáře, databáze i další obsluhy si drží
+// **odkaz na objekt entity** z doby, kdy se vykreslily (`e.body = ta.value`).
+// Sloučení přitom skládá nové objekty, takže po něm psal editor do objektu, který
+// už v `db` nebyl: všechno napsané potom zmizelo — nejpozději při nejbližším
+// překreslení (vložení wiki odkazu, includu, nové entity), které editor postavilo
+// znovu z `db`. Nové entity v datech zůstaly, tělo, odkud vznikly, ne.
+//
+// Proto se sloučený stav **přelije do stávajících objektů** (entity a prvky polí
+// podle `id` / `_rid` / `ts`, vnořené objekty po klíčích). Každý držený odkaz tím
+// dál ukazuje na živá data a o sloučení nemusí nic vědět.
+function jeProstyObjekt(x) {
+  return x !== null && typeof x === 'object' && !Array.isArray(x);
+}
+function prenesNaMisto(stara, nova) {
+  if (stara === nova) return stara;
+  if (jeProstyObjekt(stara) && jeProstyObjekt(nova)) {
+    Object.keys(stara).forEach(k => {
+      if (!Object.prototype.hasOwnProperty.call(nova, k)) delete stara[k];
+    });
+    Object.keys(nova).forEach(k => { stara[k] = prenesNaMisto(stara[k], nova[k]); });
+    return stara;
+  }
+  if (Array.isArray(stara) && Array.isArray(nova)) {
+    const mapa = new Map();
+    stara.forEach(p => {
+      const k = klicPrvkuPole(p);
+      if (k) mapa.set(k + '\u0000' + p[k], p);
+    });
+    const vysledek = nova.map(p => {
+      const k = klicPrvkuPole(p);
+      if (!k) return p;
+      const klic = k + '\u0000' + p[k];
+      const puvodni = mapa.get(klic);
+      if (!puvodni) return p;
+      mapa.delete(klic);   // dvojí id nesmí sdílet jeden objekt
+      return prenesNaMisto(puvodni, p);
+    });
+    stara.length = 0;
+    vysledek.forEach(p => stara.push(p));
+    return stara;
+  }
+  return nova;
+}
+
+// Otevřený editor po sloučení. Pole, která zapisují **celou hodnotu** z DOM
+// (název, tělo), musí ukazovat to, co je v datech — jinak by první stisk klávesy
+// přepsal cizí změnu, kterou sloučení do téže entity přineslo. Rozdíl vzniká jen
+// tehdy, když druhý změnil pole, na které jsem nesáhl (moje změny vyhrávají
+// a v datech už jsou, protože editor zapisuje při každém stisku).
+function ghObnovOtevrenyEditor() {
+  if (typeof document === 'undefined') return false;
+  if (state.view !== 'detail' || state.detailMode !== 'edit') return false;
+  const e = findEntity(state.detailId);
+  if (!e) return false;
+  let zmeneno = false;
+  const srovnej = (id, hodnota) => {
+    const el = document.getElementById(id);
+    if (!el || el.value === hodnota) return;
+    const zac = el.selectionStart, kon = el.selectionEnd;
+    el.value = hodnota;
+    try { el.setSelectionRange(Math.min(zac, hodnota.length), Math.min(kon, hodnota.length)); } catch (err) {}
+    zmeneno = true;
+  };
+  srovnej('d-title', e.title || '');
+  srovnej('d-body', e.body || '');
+  if (zmeneno) statusMsg('Tuto entitu mezitím upravil i někdo jiný — jeho změny jsou doplněné v editoru.');
+  return zmeneno;
+}
+
+// Entita, která je právě otevřená v editoru (detail nebo sekce), nebo null.
+function ghEditovanaEntita() {
+  if (state.view !== 'detail' || !state.detailId) return null;
+  if (state.detailMode !== 'edit' && !state.sectionEditMode) return null;
+  return findEntity(state.detailId) || null;
+}
+
 // === HLAVNÍ SLOUČENÍ ===
 // Vrací { db, spory, ozivene }. `spory` jsou místa, kde moje verze přebila cizí,
 // `ozivene` entity, které jedna strana smazala a druhá upravila.
@@ -30327,6 +30435,7 @@ function getDisplayTitleBezpecne(e) {
 // Proto tu není žádná otázka „přepsat / načíst": tudy chodí i autosave a ten
 // se nesmí na nic ptát.
 function slucDb(zaklad, moje, jejich) {
+  _stabilniJsonCache = new WeakMap();
   const hlas = { spory: [], ozivene: [] };
   const z = zaklad || { entities: [] };
   const vysledek = {};
@@ -30625,6 +30734,8 @@ function ghPrevezmiSlouceni(jejich, vzdalenaSha, opts) {
   // jednou lhal, přepsání vcelku tu změnu tiše zahodí, zatímco sloučení ji udrží.
   // Jednou to tak spadlo — změna provedená během nahrávání zmizela bez hlásky.
   const nicMeho = !_ghNeodeslaneZmeny && !zaklad;
+  const stareDb = db;
+  const editovana = ghEditovanaEntita();
   let spory = [], ozivene = [];
   if (nicMeho) {
     db = jejich;
@@ -30644,6 +30755,18 @@ function ghPrevezmiSlouceni(jejich, vzdalenaSha, opts) {
   doplnIdRadkumDatabazi(db);
   prevedPoleProjektuAPortfolia(db);
 
+  // Přelít do stávajících objektů — viz `prenesNaMisto`. Bez toho editor píše
+  // do entity, která v datech už není.
+  if (stareDb && Array.isArray(stareDb.entities)) db = prenesNaMisto(stareDb, db);
+  // Entita otevřená v editoru nesmí zmizet jen proto, že ji druhý smazal, když
+  // jsem do ní ještě nic nenapsal: právě do ní píšu a všechno další by se ztratilo.
+  // Úprava přebíjí smazání — vrátí se a ohlásí se v pruhu.
+  if (editovana && db.entities.indexOf(editovana) < 0) {
+    db.entities.push(editovana);
+    _ghNeodeslaneZmeny = true;
+    ozivene.push({ kde: getDisplayTitleBezpecne(editovana), co: 'smazaná u druhého, právě ji upravujete' });
+  }
+
   // Nový základ jsou **jejich** data, protože na ně ukazuje sha, kterou si teď
   // zapíšeme. Kdyby se sem dosadil sloučený stav, další ukládání by počítalo
   // rozdíl proti něčemu, co na GitHubu není.
@@ -30651,7 +30774,7 @@ function ghPrevezmiSlouceni(jejich, vzdalenaSha, opts) {
   if (!db.ghMeta) db.ghMeta = {};
   db.ghMeta.sha = vzdalenaSha;
   db.ghMeta.lastSyncAt = nowIso();
-  if (nicMeho) _ghNeodeslaneZmeny = false;
+  if (nicMeho && !(editovana && ozivene.length)) _ghNeodeslaneZmeny = false;
 
   const kdy = new Date();
   _ghPosledniSlouceniPopis = 'Naposledy sloučeno ' + kdy.toLocaleTimeString('cs-CZ') +
@@ -30660,7 +30783,7 @@ function ghPrevezmiSlouceni(jejich, vzdalenaSha, opts) {
   syncOznamZmenu();
   // V editaci se nepřekresluje — uživatel by přišel o kurzor i o rozepsaný text.
   if (syncMuzePrevzit()) render();
-  else statusMsg('Sloučeno s ' + ghJmeno() + 'em. Obrazovka se překreslí po dokončení editace.');
+  else if (!ghObnovOtevrenyEditor()) debug('Sloučeno s ' + ghJmeno() + 'em během editace; obrazovka se překreslí po jejím dokončení.');
   ghAktualizujTlacitkoSlouceni();
   return true;
 }
