@@ -1085,6 +1085,18 @@ Dále `GLOBAL_FIELDS` (priorita, připomenutí), `RELATION_TYPES`, `CONFIDENCE_L
 je jediné správné rozhodovací místo — nové interní pole zaveď se stejným prefixem, jinak se
 uživateli objeví v editoru atributů.
 
+### Schéma formátu: `pim-format.scheme`
+`pim/pim-format.scheme` je **JSON Schema (draft 2020-12) souboru `pim.json`**, exportu
+`pim-export` a uložené verze entity — pro jiné aplikace i pro AI, která má data editovat.
+Kromě struktury nese v `description` pravidla zápisu (id, `numericId`, časy, vazby jen u
+zdroje, tagy, mazání) a popis syntaxe Markdownu PIM (`$defs/markdownText`).
+
+**Ručně ho neupravuj** — generuje ho `node pim/generuj-schema.mjs`: katalog aspektů, polí,
+typů vazeb a výčtů bere přímo z konstant aplikace (`ASPECTS`, `GLOBAL_FIELDS`,
+`RELATION_TYPES`, …), popisy jsou v generátoru. Nové pole entity, nový interní atribut
+nebo nová syntaxe v textu = uprav popis v generátoru a přegeneruj. Shodu hlídá
+`pim/testy/schema-formatu.mjs`.
+
 ## Přílohy — dvě cesty podle velikosti
 Soubory do `EMBED_THRESHOLD_BYTES` (256 kB) se vkládají do dat; větší jdou do **IndexedDB**
 (`pim_files` / `FILE_STORE`, `openFileDb`, `putFileBlob`, `getFileBlob`, `deleteFileBlob`).

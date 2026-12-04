@@ -58,6 +58,7 @@ upravte v `lib.mjs`.
 | `nazev-z-vyberu.mjs` | Návrh názvu u akce Do nové entity je celý první řádek výběru, neuseknutý. |
 | `pripomenuti-v-detailu.mjs` | Tlačítko Připomenutí v liště detailu: nastavit slovy, změnit, zrušit. |
 | `termin-vsemi-cestami.mjs` | Termín z názvu funguje VŠEMI cestami zakládání entity, ne jen rychlým úkolem. |
+| `schema-formatu.mjs` | `pim-format.scheme` se rozejde s aplikací (nový aspekt, pole, typ vazby) nebo má rozbitý `$ref`. |
 | `detekce-pri-odchodu.mjs` | Nabídka wiki odkazů naskočí při každém ukončení editace, ne jen při Hotovo. |
 | `samostatne-okno.mjs` | Samostatné okno bere data z okna, které ho otevřelo, obě okna se synchronizují, a pojistka nepustí nahrání neznačených dat. **Jediná sada, která jezdí přes `http://`** — `file://` má neprůhledný původ a okna by na sebe nedosáhla. |
 | `odznak-a-seznam.mjs` | Odznak ☐N u názvu entity a editor seznamu (sbalování, udělat úkol). |
