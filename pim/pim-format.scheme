@@ -1,0 +1,3754 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/egdilna/nastroje/blob/main/pim/pim-format.scheme",
+  "title": "Formát dat PIM (osobní znalostní báze) — schemaVersion 2",
+  "description": "JSON Schema (draft 2020-12) datového souboru nástroje PIM (pim/index.html). Popisuje tři druhy JSON dokumentů:\n1) DATABÁZE PIM — soubor pim.json (na GitHubu/GitLabu, v ZIP záloze, v JSON záloze pim-<čas>.json). Kořen je objekt \"db\" (viz $defs/database). Pozná se tak, že nemá vlastnost \"format\".\n2) EXPORT ČÁSTI DAT — soubor <název>-export-<rozsah>-<datum>.json nebo pim-export.json v ZIPu (viz $defs/exportPayload). Pozná se podle \"format\": \"pim-export\".\n3) ULOŽENÁ VERZE ENTITY — příloha verze-<čas>-<název>.json (viz $defs/entityVersion). Pozná se podle \"format\": \"pim-entity-version\".\n\nKÓDOVÁNÍ: UTF-8, aplikace zapisuje JSON s odsazením 2 mezery. Všechny texty mají konce řádků jen \"\\n\" (nikdy \"\\r\\n\").\n\nPRAVIDLA PRO RUČNÍ NEBO STROJOVOU ÚPRAVU (i pro AI):\n- Zachovávej neznámé klíče na všech úrovních. Aplikace i slučování změn dvou lidí s nimi počítají; schéma proto další vlastnosti povoluje.\n- Neměň \"id\" existujících entit, příloh, komentářů ani položek v interních polích. Na id entity se odkazují vazby (links[].to), atributy typu relace, plány, databáze a {{include:id:…}}.\n- Nová entita: \"id\" je nový UUID v4, \"numericId\" je o 1 větší než dosavadní maximum v souboru (musí být unikátní, odkazuje se na něj v textu jako #N), \"created_at\" a \"updated_at\" jsou aktuální čas ISO 8601 v UTC (např. 2026-12-04T09:15:00.000Z).\n- Při každé změně entity nastav její \"updated_at\" na aktuální čas; při změně souboru nastav i kořenové \"updated_at\". Slučování změn podle těchto časů rozhoduje.\n- Vazby se ukládají jen u zdrojové entity ({to, type}); opačný směr (obsahuje, blokuje, …) aplikace dopočítá. Nikdy neukládej inverzní typ.\n- Projekt, do kterého entita patří, se vyjadřuje vazbou {\"type\": \"partOf\", \"to\": \"<id projektu>\"}.\n- Tagy piš malými písmeny, bez \"#\", bez duplicit; v rámci entity seřazené (localeCompare \"cs\").\n- Prázdnou hodnotu atributu neukládej — klíč z \"attributes\" odstraň (výjimka: checkbox se ukládá i jako false).\n- Mazání entity: odeber ji z \"entities\" a odeber všechny vazby, které na ni míří (a hodnoty relací s jejím id). Volitelně ji vlož do \"trash\".\n- Neměň \"ghMeta\" (synchronizace s GitHubem/GitLabem); zachovej ho, jak je.\n- Zabezpečené entity (aspekt Secured) mají tělo a textová pole zašifrovaná v attributes.secured_*; bez hesla je needituj a nemaž jejich secured_* klíče.\n- Přílohy větší než 256 kB nejsou v JSONu, leží vedle něj jako soubory attachments/<id přílohy>/<název> (viz $defs/attachment).\n\nČTENÍ: aplikace soubor přijme, pokud má pole \"entities\"; chybějící kořenové kolekce doplní prázdné. Novější schemaVersion než 2 jen potvrzuje dotazem. Schéma je při čtení tolerantní ke starším datům (čísla jako řetězce, starší podoby polí), zapisuj ale vždy podobu popsanou v \"description\".\n\nKatalog vestavěných aspektů, typů vazeb a výčtů se generuje z aplikace skriptem pim/generuj-schema.mjs — soubor ručně neupravuj.",
+  "if": {
+    "required": [
+      "format"
+    ],
+    "properties": {
+      "format": {
+        "const": "pim-export"
+      }
+    }
+  },
+  "then": {
+    "$ref": "#/$defs/exportPayload"
+  },
+  "else": {
+    "if": {
+      "required": [
+        "format"
+      ],
+      "properties": {
+        "format": {
+          "const": "pim-entity-version"
+        }
+      }
+    },
+    "then": {
+      "$ref": "#/$defs/entityVersion"
+    },
+    "else": {
+      "$ref": "#/$defs/database"
+    }
+  },
+  "$defs": {
+    "isoDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?$",
+      "description": "Časový okamžik ISO 8601, aplikace píše new Date().toISOString(), tedy UTC s milisekundami a \"Z\" (2026-12-04T09:15:00.000Z)."
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Kalendářní datum \"YYYY-MM-DD\"."
+    },
+    "dateOrEmpty": {
+      "type": "string",
+      "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+      "description": "Datum \"YYYY-MM-DD\" nebo prázdný řetězec."
+    },
+    "localDateTime": {
+      "type": "string",
+      "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+      "description": "Místní datum a čas bez časové zóny \"YYYY-MM-DDTHH:mm\" (jako <input type=datetime-local>)."
+    },
+    "entityId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Id entity. Nové entity: UUID v4 (crypto.randomUUID()). Starší nebo zvláštní cesty vytvářejí i \"e-<uuid>\" nebo \"id-<čas>-<náhodné>\", proto se přijme jakýkoli neprázdný řetězec."
+    },
+    "tag": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tag: libovolný text, malými písmeny, bez úvodního \"#\", oříznutý o mezery. Mezery, diakritika i \"/\" jsou dovolené (lomítko nemá význam hierarchie)."
+    },
+    "aspectKey": {
+      "description": "Klíč aspektu: vestavěný (viz výčet) nebo klíč vlastního aspektu z db.customAspects[].key (vzor ^[A-Za-z][A-Za-z0-9_]{0,40}$, vlastní se zakládají malými písmeny).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/builtinAspectKey"
+        },
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,40}$"
+        }
+      ]
+    },
+    "builtinAspectKey": {
+      "description": "Vestavěné aspekty aplikace. Entita může mít libovolnou kombinaci; aspekt určuje, která pole v \"attributes\" dávají smysl a jak se entita zobrazuje.",
+      "anyOf": [
+        {
+          "const": "Person",
+          "title": "Osoba",
+          "description": "👤 Osoba. Pole: given_name (text), family_name (text), birthday (date), phone (tel), email (email), address (textarea)."
+        },
+        {
+          "const": "Organization",
+          "title": "Organizace",
+          "description": "🏢 Organizace. Pole: legal_name (text), ico (text), dic (text), website (url), email (email), phone (tel), address (textarea), data_box (text)."
+        },
+        {
+          "const": "Place",
+          "title": "Místo",
+          "description": "📍 Místo. Pole: address (textarea), lat (number), lon (number), category (text)."
+        },
+        {
+          "const": "Event",
+          "title": "Událost",
+          "description": "📅 Událost. Pole: start (datetime-local), end (datetime-local), location (text), agenda (textarea)."
+        },
+        {
+          "const": "Task",
+          "title": "Úkol",
+          "description": "📋 Úkol. Pole: status (select), priority (select), energy (select), deadline (date), estimate (number). Interní data: done_at."
+        },
+        {
+          "const": "Project",
+          "title": "Projekt",
+          "description": "🎯 Projekt. Pole: status (select), project_start (date), deadline (date), goal (textarea), budget (number)."
+        },
+        {
+          "const": "Portfolio",
+          "title": "Portfolio",
+          "description": "🗂️ Portfolio. Pole: mission (textarea), kind (select), owner (relation), status (select), pf_od (date), pf_do (date), review_every (select), next_review (date), last_review (date), budget (number)."
+        },
+        {
+          "const": "Note",
+          "title": "Poznámka",
+          "description": "📝 Poznámka. Nemá vlastní viditelná pole."
+        },
+        {
+          "const": "Document",
+          "title": "Dokument",
+          "description": "📃 Dokument. Pole: doc_kind (text), authors (text), version (text), abstract (textarea)."
+        },
+        {
+          "const": "Idea",
+          "title": "Myšlenka",
+          "description": "🧠 Myšlenka. Pole: maturity (select), topic (text)."
+        },
+        {
+          "const": "Question",
+          "title": "Otázka",
+          "description": "❓ Otázka. Pole: state (select), domain (text)."
+        },
+        {
+          "const": "Answer",
+          "title": "Odpověď",
+          "description": "💡 Odpověď. Pole: answered_by (text), answered_at (date), completeness (select)."
+        },
+        {
+          "const": "Journal",
+          "title": "Deník",
+          "description": "📔 Deník. Nemá vlastní viditelná pole. Interní data: journal_entries, journal_sortDir."
+        },
+        {
+          "const": "Decision",
+          "title": "Rozhodnutí",
+          "description": "⚖️ Rozhodnutí. Pole: criteria (textarea), options (textarea), chosen (text), rationale (textarea), review_date (date)."
+        },
+        {
+          "const": "Goal",
+          "title": "Cíl",
+          "description": "🎯 Cíl. Pole: target_date (date), progress (number), why (textarea)."
+        },
+        {
+          "const": "Reference",
+          "title": "Zdroj",
+          "description": "🔖 Zdroj. Pole: author (text), year (number), url (url), doi (text), kind (select)."
+        },
+        {
+          "const": "Bookmark",
+          "title": "Záložka",
+          "description": "🔖 Záložka. Pole: url (url), snippet (textarea)."
+        },
+        {
+          "const": "Quote",
+          "title": "Citát",
+          "description": "❝ Citát. Pole: text (textarea), author (text), source (text)."
+        },
+        {
+          "const": "Habit",
+          "title": "Návyk",
+          "description": "🔁 Návyk. Pole: frequency (text), target (text), last_done (date)."
+        },
+        {
+          "const": "Book",
+          "title": "Kniha",
+          "description": "📚 Kniha. Pole: author (text), year (number), status (select), rating (number)."
+        },
+        {
+          "const": "Communication",
+          "title": "Komunikace",
+          "description": "📨 Komunikace. Pole: comm_direction (select), comm_channel (select), comm_subject (text), comm_from (relation), comm_to (relation), comm_cc (relation), comm_at (datetime-local), comm_outcome (textarea)."
+        },
+        {
+          "const": "Audio",
+          "title": "Audio",
+          "description": "🔊 Audio. Pole: audio_kind (select), audio_speakers (relation), audio_recorded_at (datetime-local), audio_transcript (textarea)."
+        },
+        {
+          "const": "Database",
+          "title": "Databáze",
+          "description": "🗃️ Databáze. Pole: db_description (textarea). Interní data: db_fields, db_records."
+        },
+        {
+          "const": "Pattern",
+          "title": "Vzorec",
+          "description": "🧩 Vzorec. Pole: pattern_context (textarea), pattern_problem (textarea), pattern_solution (textarea), pattern_example (textarea), pattern_antipatterns (relation)."
+        },
+        {
+          "const": "Principle",
+          "title": "Princip",
+          "description": "🧱 Princip. Pole: principle_statement (text), principle_examples (relation), principle_exceptions (textarea), principle_origin (textarea)."
+        },
+        {
+          "const": "Risk",
+          "title": "Riziko",
+          "description": "⚠️ Riziko. Pole: risk_probability (select), risk_impact (select), risk_mitigation (textarea), risk_owner (relation), risk_status (select)."
+        },
+        {
+          "const": "Workflow",
+          "title": "Postup",
+          "description": "🔀 Postup. Pole: workflow_trigger (textarea), workflow_frequency (select), workflow_tools (relation), workflow_last_run (datetime-local)."
+        },
+        {
+          "const": "Diagram",
+          "title": "Diagram",
+          "description": "📐 Diagram. Pole: diagram_name (text), source (textarea). Interní data: encoded, _lastEncodedSource."
+        },
+        {
+          "const": "Plan",
+          "title": "Plán",
+          "description": "🗺️ Plán. Nemá vlastní viditelná pole. Interní data: tasks."
+        },
+        {
+          "const": "Tracker",
+          "title": "Tracker",
+          "description": "📊 Tracker. Pole: tracker_unit (text), tracker_step (number), tracker_value (number), tracker_target (number), tracker_initial (number). Interní data: tracker_history."
+        },
+        {
+          "const": "Presentation",
+          "title": "Prezentace",
+          "description": "📽️ Prezentace. Pole: pres_event (text), pres_date (date), pres_duration (number), pres_audience (text), pres_notes (textarea)."
+        },
+        {
+          "const": "Slide",
+          "title": "Slide",
+          "description": "🎞️ Slide. Pole: slide_order (number), slide_speaker_notes (textarea), slide_duration (number)."
+        },
+        {
+          "const": "Secured",
+          "title": "Zabezpečené",
+          "description": "🔒 Zabezpečené. Nemá vlastní viditelná pole. Interní data: secured_payload, secured_salt, secured_iv, secured_iterations."
+        },
+        {
+          "const": "TimeTracking",
+          "title": "Sledování času",
+          "description": "⏱️ Sledování času. Nemá vlastní viditelná pole. Interní data: tt_entries, tt_running."
+        },
+        {
+          "const": "Topic",
+          "title": "Téma",
+          "description": "🌳 Téma. Pole: topic_tag (tag-select), topic_pinned (relation), topic_show_open_tasks (checkbox), topic_show_open_questions (checkbox), topic_show_recent (number), topic_max_per_group (number), topic_custom_groups (textarea)."
+        },
+        {
+          "const": "StructuredDoc",
+          "title": "Strukturovaný dokument",
+          "description": "📄 Strukturovaný dokument. Nemá vlastní viditelná pole. Interní data: doc_blocks, doc_styles."
+        }
+      ]
+    },
+    "relationType": {
+      "description": "Typ vazby (klíč RELATION_TYPES). Ukládá se vždy přímý směr.",
+      "anyOf": [
+        {
+          "const": "partOf",
+          "title": "je součástí",
+          "description": "Z pohledu zdroje: „je součástí“; z pohledu cíle (dopočítává se, neukládá): „obsahuje“ (contains)."
+        },
+        {
+          "const": "dependsOn",
+          "title": "závisí na",
+          "description": "Z pohledu zdroje: „závisí na“; z pohledu cíle (dopočítává se, neukládá): „blokuje“ (blocks)."
+        },
+        {
+          "const": "mentions",
+          "title": "zmiňuje",
+          "description": "Z pohledu zdroje: „zmiňuje“; z pohledu cíle (dopočítává se, neukládá): „je zmíněn v“ (mentionedBy)."
+        },
+        {
+          "const": "cites",
+          "title": "cituje",
+          "description": "Z pohledu zdroje: „cituje“; z pohledu cíle (dopočítává se, neukládá): „je citován v“ (citedBy)."
+        },
+        {
+          "const": "derivedFrom",
+          "title": "odvozeno z",
+          "description": "Z pohledu zdroje: „odvozeno z“; z pohledu cíle (dopočítává se, neukládá): „inspiruje“ (inspires)."
+        },
+        {
+          "const": "memberOf",
+          "title": "je členem",
+          "description": "Z pohledu zdroje: „je členem“; z pohledu cíle (dopočítává se, neukládá): „má člena“ (hasMember)."
+        },
+        {
+          "const": "worksAt",
+          "title": "pracuje v",
+          "description": "Z pohledu zdroje: „pracuje v“; z pohledu cíle (dopočítává se, neukládá): „zaměstnává“ (employs)."
+        },
+        {
+          "const": "livesIn",
+          "title": "bydlí v",
+          "description": "Z pohledu zdroje: „bydlí v“; z pohledu cíle (dopočítává se, neukládá): „má obyvatele“ (hasResident)."
+        },
+        {
+          "const": "causes",
+          "title": "způsobuje",
+          "description": "Z pohledu zdroje: „způsobuje“; z pohledu cíle (dopočítává se, neukládá): „je způsobeno“ (causedBy)."
+        },
+        {
+          "const": "before",
+          "title": "předchází",
+          "description": "Z pohledu zdroje: „předchází“; z pohledu cíle (dopočítává se, neukládá): „následuje po“ (after)."
+        },
+        {
+          "const": "alternativeOf",
+          "title": "je alternativou",
+          "description": "Z pohledu zdroje: „je alternativou“; z pohledu cíle (dopočítává se, neukládá): „je alternativou“ (alternativeOf)."
+        },
+        {
+          "const": "contradicts",
+          "title": "rozporuje",
+          "description": "Z pohledu zdroje: „rozporuje“; z pohledu cíle (dopočítává se, neukládá): „je rozporováno“ (contradicts)."
+        },
+        {
+          "const": "sameAs",
+          "title": "totéž jako",
+          "description": "Z pohledu zdroje: „totéž jako“; z pohledu cíle (dopočítává se, neukládá): „totéž jako“ (sameAs)."
+        },
+        {
+          "const": "partner",
+          "title": "partner",
+          "description": "Z pohledu zdroje: „partner“; z pohledu cíle (dopočítává se, neukládá): „partner“ (partner)."
+        },
+        {
+          "const": "parentOf",
+          "title": "rodič",
+          "description": "Z pohledu zdroje: „rodič“; z pohledu cíle (dopočítává se, neukládá): „dítě“ (childOf)."
+        },
+        {
+          "const": "superiorOf",
+          "title": "je nadřízený",
+          "description": "Z pohledu zdroje: „je nadřízený“; z pohledu cíle (dopočítává se, neukládá): „má nadřízeného“ (subordinateOf)."
+        },
+        {
+          "const": "answers",
+          "title": "odpovídá na",
+          "description": "Z pohledu zdroje: „odpovídá na“; z pohledu cíle (dopočítává se, neukládá): „zodpovězeno“ (answeredBy)."
+        },
+        {
+          "const": "attendedBy",
+          "title": "účastní se",
+          "description": "Z pohledu zdroje: „účastní se“; z pohledu cíle (dopočítává se, neukládá): „má účastníka“ (attended)."
+        },
+        {
+          "const": "locatedAt",
+          "title": "koná se v",
+          "description": "Z pohledu zdroje: „koná se v“; z pohledu cíle (dopočítává se, neukládá): „hostí událost“ (hostsEvent)."
+        },
+        {
+          "const": "createdBy",
+          "title": "vytvořil",
+          "description": "Z pohledu zdroje: „vytvořil“; z pohledu cíle (dopočítává se, neukládá): „autor“ (creates)."
+        },
+        {
+          "const": "assignedTo",
+          "title": "přiřazeno",
+          "description": "Z pohledu zdroje: „přiřazeno“; z pohledu cíle (dopočítává se, neukládá): „řešitel“ (assignedFrom)."
+        },
+        {
+          "const": "ownedBy",
+          "title": "vlastní",
+          "description": "Z pohledu zdroje: „vlastní“; z pohledu cíle (dopočítává se, neukládá): „vlastník“ (owns)."
+        },
+        {
+          "const": "relatedTo",
+          "title": "souvisí s",
+          "description": "Z pohledu zdroje: „souvisí s“; z pohledu cíle (dopočítává se, neukládá): „souvisí s“ (relatedTo)."
+        }
+      ]
+    },
+    "confidence": {
+      "description": "Míra jistoty obsahu entity. Výchozí \"definitive\".",
+      "anyOf": [
+        {
+          "const": "definitive",
+          "title": "Definitivní"
+        },
+        {
+          "const": "likely",
+          "title": "Pravděpodobné"
+        },
+        {
+          "const": "possible",
+          "title": "Možné"
+        },
+        {
+          "const": "doubtful",
+          "title": "Pochybné"
+        },
+        {
+          "const": "refuted",
+          "title": "Vyvrácené"
+        }
+      ]
+    },
+    "fieldType": {
+      "description": "Typ pole aspektu. text, textarea, number, date, datetime-local, tel, email, url, checkbox, select, relation, composed (vypočtený text ze šablony), composed_md (vypočtený Markdown), code (víceřádkový kód) jsou k dispozici ve vlastních aspektech; hidden a tag-select jen u vestavěných.",
+      "enum": [
+        "text",
+        "textarea",
+        "number",
+        "date",
+        "datetime-local",
+        "tel",
+        "email",
+        "url",
+        "checkbox",
+        "select",
+        "relation",
+        "composed",
+        "composed_md",
+        "code",
+        "hidden",
+        "tag-select"
+      ]
+    },
+    "markdownText": {
+      "type": "string",
+      "description": "Text ve formátu Markdown PIM (tělo entity, pole textarea, obsah komentáře). Konce řádků jen \"\\n\". Vlastní renderer, NE plný CommonMark:\n- Bloky se oddělují PRÁZDNÝM ŘÁDKEM a každý blok se posuzuje celý. Nadpis \"# …\" až \"###### …\" musí být sám ve svém bloku (prázdný řádek před i za). Odstavec: jednotlivé konce řádků se slijí mezerou (žádné tvrdé zalomení).\n- Seznam: všechny řádky bloku musí být položky (\"- \", \"* \", \"+ \", \"1. \"); vnoření odsazením (tab = 4 mezery). Úkoly \"- [ ] text\" a \"- [x] text\" jen v odrážkovém seznamu.\n- Citace: každý řádek bloku začíná \">\". Vodorovná čára: \"---\". Tabulka: první řádek \"| a | b |\", druhý \"| --- | --- |\" (krajní svislítka povinná, \"\\|\" uvnitř buňky nefunguje).\n- Blok kódu ```…``` (jazyk se neinterpretuje; mermaid ani plantuml se nevykreslují). Inline kód `x` NECHRÁNÍ syntaxi PIM — příklady syntaxe dávej do bloku ```.\n- Inline: **tučně**, *kurzíva*, ~~přeškrtnuté~~, ==zvýraznění==, [text](https://url), ![popis](https://url-obrázku), <https://…>, holé URL a e-maily se prolinkují. Podtržítková kurzíva (_x_) se nepodporuje. Syrové HTML se neescapuje.\n- Poznámky pod čarou: odkaz [^id], definice \"[^id]: text\" jako samostatný blok.\n- CriticMarkup: {++vloženo++}, {--smazáno--}, {==označeno==}, {>>komentář<<}, {~~staré~>nové~~}.\nROZŠÍŘENÍ PIM:\n- Wiki odkaz [[Název entity]] nebo [[Název entity|zobrazený text]]; cíl se hledá podle přesného názvu (bez ohledu na velikost písmen, s diakritikou). [[id:<id entity>]] odkazuje podle id. Neexistující název = odkaz, kterým lze entitu založit. Kotvy [[X#nadpis]] ani [[#123]] nefungují.\n- #123 (po mezeře, závorce nebo na začátku) = odkaz na entitu s numericId 123.\n- {{include:Název}} / {{include:id:<id>}} = vložení těla jiné entity (transkluze, max. hloubka 5, cykly se hlídají). Patří na samostatný řádek obklopený prázdnými řádky; nadpisy vložené entity se posunou pod nejbližší nadpis nad includem.\n- {{status:Název}} = stavový čip entity (stav úkolu, termín, začátek události, postup cíle, …).\n- {{database:Název?columns=A, B&filter=Pole=hodnota, Číslo>=5&sort=Pole desc}} = tabulka z entity s aspektem Database. Parametry odděluje &, podmínky filtru čárka (AND), operátory = != < > <= >= * (obsahuje), \"A|B\" = nebo. Hodnoty nesmí obsahovat \",\" ani \"}\".\n- {{databasetext:Název?filter=…&sort=…&format=- <<Pole>>: <<Jiné pole>>\\n}} = každý záznam jako text podle šablony; format musí být poslední parametr, <<Pole>> se nahradí hodnotou, \\n \\t \\\\ jsou escapy.\n- ((Název pole)) nebo ((Aspekt/Pole)) = hodnota atributu této entity; ((Název)), ((Aspekty)), ((Tagy)); ((deník)) u aspektu Journal; ((dokument)) u StructuredDoc.\n- Čítače ((#)), ((##)), ((#.##)), ((#jméno)) = automatické číslování.\n- (!a/|b/c!) = rozbalovací výběr ve textu; svislítko před volbou ji označuje jako vybranou.\n- (>text anotace) = anotace odstavce (prostý text, vyvážené závorky); patří na konec posledního řádku odstavce, v tabulce do poslední buňky. Do exportu nejde. Pozor: cokoli \"(>…)\" je anotace.\n- Soukromý blok: řádek \"~~~private\", obsah, řádek \"~~~\" — nejde do exportů, AI ani sdílení.\n- Vlajky: emoji ze seznamu db.flagEmojis kdekoli v textu označí entitu (bez další syntaxe).\nHashtagy (#slovo) se NEPŘEVÁDĚJÍ na tagy — tagy patří jen do pole \"tags\"."
+    },
+    "database": {
+      "title": "Databáze PIM (pim.json)",
+      "type": "object",
+      "required": [
+        "entities"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Verze schématu dat; aktuálně 2. Chybějící se bere jako aktuální.",
+          "examples": [
+            2
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "Název báze (výchozí „PIM – osobní znalostní báze\")."
+        },
+        "description": {
+          "type": "string",
+          "description": "Popis báze."
+        },
+        "created_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "updated_at": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/isoDateTime"
+            }
+          ],
+          "description": "Čas poslední změny čehokoli v bázi."
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entity"
+          },
+          "description": "Všechny entity. Pořadí nemá význam."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tag"
+          },
+          "uniqueItems": true,
+          "description": "Registr tagů (seřazený). Může být podmnožinou tagů použitých v entitách — aplikace bere sjednocení."
+        },
+        "savedViews": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/savedView"
+          },
+          "description": "Uložené pohledy (filtry). Pořadí = pořadí v nabídce."
+        },
+        "customTemplates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/template"
+          },
+          "description": "Vlastní šablony entit (vestavěné šablony tpl-meeting, tpl-weekly-review, tpl-decision, tpl-project, tpl-book, tpl-person, tpl-daily, tpl-quote v souboru nejsou)."
+        },
+        "customAspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/customAspect"
+          },
+          "description": "Vlastní aspekty. Pořadí = pořadí v nabídce."
+        },
+        "ghMeta": {
+          "$ref": "#/$defs/ghMeta"
+        },
+        "trash": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trashItem"
+          },
+          "description": "Koš smazaných entit (zjednodušená kopie). Volitelné."
+        },
+        "projectGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/projectGroup"
+          },
+          "description": "Skupiny sekcí na dashboardu projektu. Chybějící nebo prázdné = výchozí: qd, events, docs, notes, people."
+        },
+        "flagEmojis": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Emoji, které v textu fungují jako vlajky (každá položka jeden znak emoji)."
+        },
+        "ttViewState": {
+          "$ref": "#/$defs/ttViewState"
+        },
+        "dashboardTag": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tag vybraný v sekci „Podle tagu\" na dashboardu."
+        }
+      },
+      "additionalProperties": true
+    },
+    "ghMeta": {
+      "title": "Metadata synchronizace",
+      "type": "object",
+      "description": "Stav synchronizace s GitHubem/GitLabem. Spravuje ho aplikace — při ruční úpravě ho zachovej. Může být i prázdný objekt.",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "GitHub: \"vlastník/repo/cesta\"; GitLab: \"server/skupina/…/projekt/-/…/cesta\"."
+        },
+        "sha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "GitHub: sha blobu souboru; GitLab: last_commit_id. Slouží jako ochrana proti přepsání."
+        },
+        "lastSyncAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/isoDateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "description": "Větev, výchozí \"main\"."
+        },
+        "pendingDeletes": {
+          "type": "array",
+          "description": "Soubory příloh čekající na smazání z repozitáře.",
+          "items": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "entity": {
+      "title": "Entita",
+      "type": "object",
+      "description": "Jedna položka báze (osoba, úkol, poznámka, projekt, …). Co entita „je\", určují aspekty; údaje jsou v \"attributes\", volný text v \"body\". Nová entita má mít všechny níže uvedené vlastnosti (jako newEntity()).",
+      "required": [
+        "id",
+        "title",
+        "aspects",
+        "attributes"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/entityId"
+        },
+        "numericId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Krátké číslo entity, unikátní v bázi; nová = maximum + 1. V textu se na něj odkazuje #N."
+        },
+        "title": {
+          "type": "string",
+          "description": "Název (smí být prázdný). Smí obsahovat ((Pole)) — zobrazený název se pak dopočítá. Bez názvu se zobrazí jméno a příjmení (Person), oficiální název (Organization) nebo začátek těla. Wiki odkazy [[…]] míří na název, takže při přejmenování přepiš i odkazy v ostatních entitách ([[Starý]], {{include:Starý}}, {{status:Starý}}, {{database:Starý…}})."
+        },
+        "aspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          },
+          "uniqueItems": true,
+          "description": "Aspekty entity (může být prázdné = obecná entita)."
+        },
+        "attributes": {
+          "$ref": "#/$defs/attributes"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tag"
+          },
+          "uniqueItems": true
+        },
+        "body": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/markdownText"
+            }
+          ],
+          "description": "Hlavní text entity v Markdownu PIM (viz $defs/markdownText). U zamčené zabezpečené entity prázdný."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/link"
+          },
+          "description": "Odchozí vazby na jiné entity. Dvojice (type, to) se neopakuje."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attachment"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/comment"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/legacyAnnotation"
+          },
+          "description": "ZASTARALÉ — anotace se dnes píší do textu jako (>…). Nové soubory: prázdné pole. Staré položky aplikace při editaci převede do textu."
+        },
+        "confidence": {
+          "$ref": "#/$defs/confidence"
+        },
+        "inbox": {
+          "type": "boolean",
+          "description": "true = entita je v Inboxu (ke zpracování)."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "true = archivovaná: zůstává v bázi, ale skrývá se v běžných seznamech a sekcích."
+        },
+        "valid_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Platnost údaje od (datum) nebo null."
+        },
+        "valid_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Platnost údaje do (datum) nebo null."
+        },
+        "created_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "customFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/customFieldDef"
+          },
+          "description": "Typy ad-hoc atributů této entity (atributy mimo aspekty). Atribut typu text definici nepotřebuje."
+        },
+        "useAdvancedEditor": {
+          "const": true,
+          "description": "Volitelné: entita se edituje pokročilým editorem. Vypnuto = klíč chybí."
+        },
+        "usePresentation": {
+          "const": true,
+          "description": "Volitelné: u entity je tlačítko prezentace. Vypnuto = klíč chybí."
+        },
+        "portfolioPoradi": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entityId"
+          },
+          "description": "Jen u aspektu Portfolio: ruční pořadí projektů portfolia (id projektů)."
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Person"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "given_name": {
+                    "title": "Jméno",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "family_name": {
+                    "title": "Příjmení",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "birthday": {
+                    "title": "Narozeniny",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "phone": {
+                    "title": "Telefon",
+                    "type": "string",
+                    "description": "Typ pole „tel\"."
+                  },
+                  "email": {
+                    "title": "E-mail",
+                    "type": "string",
+                    "description": "Typ pole „email\"."
+                  },
+                  "address": {
+                    "title": "Adresa",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Organization"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "legal_name": {
+                    "title": "Oficiální název",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "ico": {
+                    "title": "IČO",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "dic": {
+                    "title": "DIČ",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "website": {
+                    "title": "Web",
+                    "type": "string",
+                    "description": "Typ pole „url\"."
+                  },
+                  "email": {
+                    "title": "E-mail",
+                    "type": "string",
+                    "description": "Typ pole „email\"."
+                  },
+                  "phone": {
+                    "title": "Telefon",
+                    "type": "string",
+                    "description": "Typ pole „tel\"."
+                  },
+                  "address": {
+                    "title": "Adresa",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "data_box": {
+                    "title": "Datová schránka",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Place"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "address": {
+                    "title": "Adresa",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "lat": {
+                    "title": "Zem. šířka",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "lon": {
+                    "title": "Zem. délka",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "category": {
+                    "title": "Kategorie",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Event"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "start": {
+                    "title": "Začátek",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+                    "description": "Typ pole „datetime-local\". Místní čas bez zóny \"YYYY-MM-DDTHH:mm\" (výjimečně jen datum \"YYYY-MM-DD\")."
+                  },
+                  "end": {
+                    "title": "Konec",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+                    "description": "Typ pole „datetime-local\". Místní čas bez zóny \"YYYY-MM-DDTHH:mm\" (výjimečně jen datum \"YYYY-MM-DD\")."
+                  },
+                  "location": {
+                    "title": "Místo",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "agenda": {
+                    "title": "Program",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Task"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "status": {
+                    "title": "Stav",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"todo\" = K udělání, \"in_progress\" = Probíhá, \"waiting\" = Čeká, \"done\" = Hotovo, \"cancelled\" = Zrušeno. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "priority": {
+                    "title": "Priorita",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"low\" = Nízká, \"normal\" = Normální, \"high\" = Vysoká, \"urgent\" = Naléhavá. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "energy": {
+                    "title": "Energie",
+                    "type": "string",
+                    "enum": [
+                      "light",
+                      "medium",
+                      "deep"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"light\" = Lehká, \"medium\" = Střední, \"deep\" = Hluboká."
+                  },
+                  "deadline": {
+                    "title": "Termín",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "estimate": {
+                    "title": "Odhad (min)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "done_at": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?$",
+                    "description": "ISO čas, kdy úkol přešel do stavu \"done\". Nastavuje se se stavem done, jinak klíč chybí."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Project"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "status": {
+                    "title": "Stav",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"active\" = Aktivní, \"planned\" = Plánovaný, \"paused\" = Pozastavený, \"done\" = Dokončený, \"archived\" = Archivovaný. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "project_start": {
+                    "title": "Začátek",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "deadline": {
+                    "title": "Termín",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "goal": {
+                    "title": "Cíl",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "budget": {
+                    "title": "Rozpočet",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Portfolio"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "mission": {
+                    "title": "Poslání",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "kind": {
+                    "title": "Druh",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"client\" = Klient, \"area\" = Oblast, \"program\" = Program, \"ideas\" = Zásobník nápadů, \"other\" = Jiné. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "owner": {
+                    "title": "Vlastník",
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/entityId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Typ pole „relation\". Id jedné entity. Cílové entity mají mít aspekt: Person."
+                  },
+                  "status": {
+                    "title": "Stav",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"active\" = Aktivní, \"paused\" = Pozastavené, \"closed\" = Uzavřené. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "pf_od": {
+                    "title": "Od",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "pf_do": {
+                    "title": "Do (prázdné = trvale)",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "review_every": {
+                    "title": "Rytmus revize",
+                    "type": "string",
+                    "enum": [
+                      "weekly",
+                      "monthly",
+                      "quarterly",
+                      "halfyear",
+                      "yearly"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"weekly\" = Týdně, \"monthly\" = Měsíčně, \"quarterly\" = Čtvrtletně, \"halfyear\" = Pololetně, \"yearly\" = Ročně."
+                  },
+                  "next_review": {
+                    "title": "Příští revize",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "last_review": {
+                    "title": "Poslední revize",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "budget": {
+                    "title": "Rozpočet",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Note"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {}
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Document"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "doc_kind": {
+                    "title": "Typ dokumentu",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "authors": {
+                    "title": "Autoři",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "version": {
+                    "title": "Verze",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "abstract": {
+                    "title": "Anotace",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Idea"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "maturity": {
+                    "title": "Zralost",
+                    "type": "string",
+                    "enum": [
+                      "raw",
+                      "percolating",
+                      "drafted",
+                      "mature",
+                      "published",
+                      "abandoned"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"raw\" = Surová, \"percolating\" = Kvasí, \"drafted\" = Rozpracovaná, \"mature\" = Vyzrálá, \"published\" = Publikovaná, \"abandoned\" = Opuštěná."
+                  },
+                  "topic": {
+                    "title": "Téma",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Question"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "state": {
+                    "title": "Stav",
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "partially_answered",
+                      "answered",
+                      "closed"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"open\" = Otevřená, \"partially_answered\" = Částečně zodpovězená, \"answered\" = Zodpovězená, \"closed\" = Uzavřená."
+                  },
+                  "domain": {
+                    "title": "Oblast",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Answer"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "answered_by": {
+                    "title": "Kdo odpověděl",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "answered_at": {
+                    "title": "Datum odpovědi",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "completeness": {
+                    "title": "Úplnost",
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "partial",
+                      "tentative"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"full\" = Úplná odpověď, \"partial\" = Částečná odpověď, \"tentative\" = Předběžná odpověď."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Journal"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "journal_entries": {
+                    "title": "Zápisy deníku",
+                    "description": "Zápisy deníku. Aktuálně JSON pole; starší data mohou mít JSON řetězec.",
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/journalEntry"
+                        }
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "journal_sortDir": {
+                    "title": "Řazení deníku",
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ],
+                    "description": "Směr řazení zápisů; chybějící = \"asc\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Decision"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "criteria": {
+                    "title": "Kritéria",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "options": {
+                    "title": "Varianty",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "chosen": {
+                    "title": "Zvolená varianta",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "rationale": {
+                    "title": "Zdůvodnění",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "review_date": {
+                    "title": "Datum revize",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Goal"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "target_date": {
+                    "title": "Cílové datum",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "progress": {
+                    "title": "Postup (0-100)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "why": {
+                    "title": "Proč",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Reference"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "author": {
+                    "title": "Autor",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "year": {
+                    "title": "Rok",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "url": {
+                    "title": "URL",
+                    "type": "string",
+                    "description": "Typ pole „url\"."
+                  },
+                  "doi": {
+                    "title": "DOI",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "kind": {
+                    "title": "Typ",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"article\" = Článek, \"book\" = Kniha, \"web\" = Web, \"video\" = Video, \"podcast\" = Podcast, \"paper\" = Studie, \"other\" = Jiné. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Bookmark"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "url": {
+                    "title": "URL",
+                    "type": "string",
+                    "description": "Typ pole „url\"."
+                  },
+                  "snippet": {
+                    "title": "Výtah",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Quote"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "text": {
+                    "title": "Citace",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "author": {
+                    "title": "Autor",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "source": {
+                    "title": "Zdroj",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Habit"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "frequency": {
+                    "title": "Frekvence",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "target": {
+                    "title": "Cíl",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "last_done": {
+                    "title": "Naposledy",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Book"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "author": {
+                    "title": "Autor",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "year": {
+                    "title": "Rok",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "status": {
+                    "title": "Stav",
+                    "type": "string",
+                    "description": "Typ pole „select\". Hodnoty: \"want\" = Chci přečíst, \"reading\" = Čtu, \"read\" = Přečtené, \"abandoned\" = Opustil. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.)"
+                  },
+                  "rating": {
+                    "title": "Hodnocení (1-5)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Communication"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "comm_direction": {
+                    "title": "Směr",
+                    "type": "string",
+                    "enum": [
+                      "inbound",
+                      "outbound",
+                      "internal"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"inbound\" = Doručené, \"outbound\" = Odeslané, \"internal\" = Interní."
+                  },
+                  "comm_channel": {
+                    "title": "Kanál",
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "phone",
+                      "teams",
+                      "letter",
+                      "sms",
+                      "meeting",
+                      "chat",
+                      "videocall",
+                      "other"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"email\" = E-mail, \"phone\" = Telefon, \"teams\" = Teams, \"letter\" = Dopis, \"sms\" = SMS, \"meeting\" = Osobní schůzka, \"chat\" = Chat, \"videocall\" = Videohovor, \"other\" = Jiný."
+                  },
+                  "comm_subject": {
+                    "title": "Předmět",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "comm_from": {
+                    "title": "Od",
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/entityId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Typ pole „relation\". Id jedné entity. Cílové entity mají mít aspekt: Person, Organization."
+                  },
+                  "comm_to": {
+                    "title": "Komu",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit. Cílové entity mají mít aspekt: Person, Organization."
+                  },
+                  "comm_cc": {
+                    "title": "Kopie",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit. Cílové entity mají mít aspekt: Person, Organization."
+                  },
+                  "comm_at": {
+                    "title": "Kdy proběhla",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+                    "description": "Typ pole „datetime-local\". Místní čas bez zóny \"YYYY-MM-DDTHH:mm\" (výjimečně jen datum \"YYYY-MM-DD\")."
+                  },
+                  "comm_outcome": {
+                    "title": "Shrnutí / výsledek",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Audio"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "audio_kind": {
+                    "title": "Druh",
+                    "type": "string",
+                    "enum": [
+                      "voice_memo",
+                      "recording",
+                      "meeting",
+                      "lecture",
+                      "interview",
+                      "music",
+                      "other"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"voice_memo\" = Hlasová poznámka, \"recording\" = Záznam, \"meeting\" = Schůzka, \"lecture\" = Přednáška, \"interview\" = Rozhovor, \"music\" = Hudba, \"other\" = Jiné."
+                  },
+                  "audio_speakers": {
+                    "title": "Mluvčí",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit. Cílové entity mají mít aspekt: Person."
+                  },
+                  "audio_recorded_at": {
+                    "title": "Zaznamenáno",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+                    "description": "Typ pole „datetime-local\". Místní čas bez zóny \"YYYY-MM-DDTHH:mm\" (výjimečně jen datum \"YYYY-MM-DD\")."
+                  },
+                  "audio_transcript": {
+                    "title": "Přepis",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Database"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "db_description": {
+                    "title": "Popis databáze",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "db_fields": {
+                    "title": "Sloupce databáze",
+                    "description": "Definice sloupců. Aktuální zápis je JSON pole; starší data mohou mít totéž pole uložené jako JSON řetězec (aplikace ho při čtení rozparsuje).",
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/dbField"
+                        }
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "db_records": {
+                    "title": "Záznamy databáze",
+                    "description": "Řádky databáze. Aktuální zápis je JSON pole; starší data mohou mít JSON řetězec.",
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/dbRecord"
+                        }
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Pattern"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "pattern_context": {
+                    "title": "Kontext (kdy se vyskytuje)",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "pattern_problem": {
+                    "title": "Problém (co řeší)",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "pattern_solution": {
+                    "title": "Řešení",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "pattern_example": {
+                    "title": "Příklad",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "pattern_antipatterns": {
+                    "title": "Antivzory (co dělat naopak)",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit. Cílové entity mají mít aspekt: Pattern."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Principle"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "principle_statement": {
+                    "title": "Znění principu (jedna věta)",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "principle_examples": {
+                    "title": "Příklady použití",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit."
+                  },
+                  "principle_exceptions": {
+                    "title": "Výjimky",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "principle_origin": {
+                    "title": "Odkud (proč si to myslím)",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Risk"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "risk_probability": {
+                    "title": "Pravděpodobnost",
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"low\" = Nízká, \"medium\" = Střední, \"high\" = Vysoká."
+                  },
+                  "risk_impact": {
+                    "title": "Dopad",
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"low\" = Nízký, \"medium\" = Střední, \"high\" = Vysoký."
+                  },
+                  "risk_mitigation": {
+                    "title": "Mitigation plán",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "risk_owner": {
+                    "title": "Vlastník rizika",
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/entityId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Typ pole „relation\". Id jedné entity. Cílové entity mají mít aspekt: Person."
+                  },
+                  "risk_status": {
+                    "title": "Stav",
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "mitigated",
+                      "closed",
+                      "accepted"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"open\" = Otevřené, \"mitigated\" = Mitigované, \"closed\" = Uzavřené, \"accepted\" = Akceptováno."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Workflow"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "workflow_trigger": {
+                    "title": "Trigger (kdy spustit)",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "workflow_frequency": {
+                    "title": "Frekvence",
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "ad-hoc",
+                      "daily",
+                      "weekly",
+                      "monthly",
+                      "quarterly",
+                      "yearly"
+                    ],
+                    "description": "Typ pole „select\". Hodnoty: \"\" = (neurčeno), \"ad-hoc\" = Podle potřeby, \"daily\" = Denně, \"weekly\" = Týdně, \"monthly\" = Měsíčně, \"quarterly\" = Čtvrtletně, \"yearly\" = Ročně."
+                  },
+                  "workflow_tools": {
+                    "title": "Potřebné nástroje / role",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit."
+                  },
+                  "workflow_last_run": {
+                    "title": "Naposledy spuštěno",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)?)?$",
+                    "description": "Typ pole „datetime-local\". Místní čas bez zóny \"YYYY-MM-DDTHH:mm\" (výjimečně jen datum \"YYYY-MM-DD\")."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Diagram"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "diagram_name": {
+                    "title": "Název pro popisek (volitelný; použije se název entity, pokud prázdné)",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "source": {
+                    "title": "Zdrojový kód (PlantUML)",
+                    "type": "string",
+                    "description": "Zdrojový kód PlantUML (včetně @startuml … @enduml). U aspektu Diagram je to interní klíč, ne Markdown."
+                  },
+                  "encoded": {
+                    "type": "string",
+                    "description": "Interní cache: zdroj PlantUML zakódovaný pro plantuml.com (deflate-raw + 6bitová abeceda PlantUML, náhradně \"~h\" + hex). Při ruční změně \"source\" klíč smaž (nebo nech), aplikace ho přepočítá."
+                  },
+                  "_lastEncodedSource": {
+                    "type": "string",
+                    "description": "Interní cache: zdroj, ze kterého vzniklo \"encoded\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Plan"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "tasks": {
+                    "title": "Úkoly plánu (WBS)",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/planTask"
+                    },
+                    "description": "Plochý seznam v pořadí zobrazení; hierarchii určuje celé číslo level (potomci jsou následující položky s vyšším level)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Tracker"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "tracker_unit": {
+                    "title": "Jednotka (např. „km\", „kg\", „kávy\")",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "tracker_step": {
+                    "title": "Krok přírůstku/úbytku (výchozí 1)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "tracker_value": {
+                    "title": "Aktuální hodnota",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "tracker_target": {
+                    "title": "Cílová hodnota (volitelně)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "tracker_initial": {
+                    "title": "Počáteční hodnota (jen pro odkaz, neměnit)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "tracker_history": {
+                    "title": "Historie trackeru",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/trackerHistoryItem"
+                    },
+                    "maxItems": 5000,
+                    "description": "Změny hodnoty od nejstarší; aplikace drží nejvýš 5000 posledních."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Presentation"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "pres_event": {
+                    "title": "Akce / příležitost",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "pres_date": {
+                    "title": "Datum prezentace",
+                    "type": "string",
+                    "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+                    "description": "Typ pole „date\". Datum \"YYYY-MM-DD\"."
+                  },
+                  "pres_duration": {
+                    "title": "Délka v minutách",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "pres_audience": {
+                    "title": "Publikum",
+                    "type": "string",
+                    "description": "Typ pole „text\"."
+                  },
+                  "pres_notes": {
+                    "title": "Poznámky řečníka",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Slide"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "slide_order": {
+                    "title": "Pořadí ve prezentaci",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  },
+                  "slide_speaker_notes": {
+                    "title": "Poznámky řečníka",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText)."
+                  },
+                  "slide_duration": {
+                    "title": "Plánovaná délka (sekund)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Secured"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "secured_payload": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "Šifrový text AES-GCM-256 (včetně autentizačního tagu), base64. Plaintext je JSON {\"body\": \"<původní tělo>\", \"attrs\": {\"<klíč>\": \"<hodnota>\", …}} — šifrují se tělo a všechna pole typu textarea a code (z globálních polí, aspektů entity i customFields)."
+                  },
+                  "secured_salt": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "Sůl PBKDF2, 16 bajtů, base64."
+                  },
+                  "secured_iv": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "IV pro AES-GCM, 12 bajtů, base64."
+                  },
+                  "secured_iterations": {
+                    "type": "integer",
+                    "const": 100000,
+                    "description": "Počet iterací PBKDF2-SHA-256 (klíč AES-GCM 256 bitů). Aplikace ho při dešifrování bere z konstanty, ne z dat."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "TimeTracking"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "tt_entries": {
+                    "title": "Záznamy sledování času",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ttEntry"
+                    }
+                  },
+                  "tt_running": {
+                    "title": "Běžící stopky",
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?$",
+                    "description": "ISO čas spuštění stopek (UTC). Když stopky neběží, klíč CHYBÍ (nepiš null)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "Topic"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "topic_tag": {
+                    "title": "Tag-zdroj",
+                    "type": "string",
+                    "description": "Typ pole „tag-select\". Název jednoho tagu (malými písmeny). Nápověda: Klíčový tag pro automatický sběr entit do tématu. Všechny entity s tímto tagem se zobrazí v topicu (kromě archivovaných)."
+                  },
+                  "topic_pinned": {
+                    "title": "Klíčové entity (ručně připnuté)",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/entityId"
+                    },
+                    "uniqueItems": true,
+                    "description": "Typ pole „relation\". Pole id entit. Nápověda: Entity, které chcete v topicu vždy zvýraznit nahoře, i pokud nemají topic-tag."
+                  },
+                  "topic_show_open_tasks": {
+                    "title": "Zobrazit otevřené úkoly",
+                    "type": "boolean",
+                    "description": "Typ pole „checkbox\"."
+                  },
+                  "topic_show_open_questions": {
+                    "title": "Zobrazit nezodpovězené otázky",
+                    "type": "boolean",
+                    "description": "Typ pole „checkbox\"."
+                  },
+                  "topic_show_recent": {
+                    "title": "Zobrazit nedávné změny (dnů)",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho. Nápověda: Kolik dnů zpět — např. 7 pro „za poslední týden\". Prázdné = neukazovat."
+                  },
+                  "topic_max_per_group": {
+                    "title": "Max položek ve skupině",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "description": "Typ pole „number\". Zapisuj JSON číslo. Řetězec (i prázdný) aplikace při čtení snese, ale nepiš ho. Nápověda: Limit pro každou aspekt-skupinu, výchozí 20."
+                  },
+                  "topic_custom_groups": {
+                    "title": "Vlastní skupiny (YAML/JSON, volitelné)",
+                    "type": "string",
+                    "description": "Typ pole „textarea\". Víceřádkový text (konce řádků jen \\n); textarea se vykresluje jako Markdown se syntaxí PIM (viz $defs/markdownText). Nápověda: Pokud vyplníte, místo auto-grupování podle aspektů se použijí tyto vlastní skupiny. Formát: pole objektů s nadpis, filtr (aspekt/tag/stav), razeni (title-asc, updated-desc, created-asc)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "aspects"
+            ],
+            "properties": {
+              "aspects": {
+                "contains": {
+                  "const": "StructuredDoc"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "attributes": {
+                "properties": {
+                  "doc_blocks": {
+                    "title": "Bloky dokumentu",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/docBlock"
+                    }
+                  },
+                  "doc_styles": {
+                    "title": "Styly dokumentu",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/docStyle"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "attributes": {
+      "title": "Atributy entity",
+      "type": "object",
+      "description": "Mapa klíč → hodnota. Klíče jsou klíče polí aspektů (viz podmínky u $defs/entity a katalog $defs/builtinAspectKey), polí vlastních aspektů, globálních polí a ad-hoc atributů (jejich typ je v entity.customFields).\nKlíče jsou společné všem aspektům entity: např. Task i Project čtou \"status\" a \"deadline\" ze stejného místa.\nFormát hodnot podle typu pole: text/textarea/tel/email/url/code/select/tag-select → řetězec; number → číslo; date → \"YYYY-MM-DD\"; datetime-local → \"YYYY-MM-DDTHH:mm\"; checkbox → true/false; relation → id entity (jednoduchá) nebo pole id (multiple); composed/composed_md se NEUKLÁDAJÍ (počítají se).\nInterní klíče (nezobrazují se jako atributy): předpony tt_, journal_, tracker_, secured_, topic_, obj_ a klíče doc_blocks, doc_styles, db_fields, db_records, db_description, tasks, encoded, _lastEncodedSource, source (\"source\" je interní jen u aspektu Diagram). Nové interní klíče zakládej se stejnou předponou.\nSkryté objekty (soubory uvnitř entity): klíč \"obj_<uuid>\", hodnota {\"name\": \"data.json\", \"content\": \"<text>\"}.",
+      "properties": {
+        "priority": {
+          "title": "Priorita",
+          "type": "string",
+          "description": "Typ pole „select\". Hodnoty: \"\" = (nevyplněno), \"low\" = Nízká, \"normal\" = Normální, \"high\" = Vysoká, \"urgent\" = Naléhavá. (Klíč sdílí víc aspektů s různými volbami, proto schéma výčet nevynucuje — použij hodnotu z aspektu, ke kterému údaj patří.) Globální pole: smí ho mít entita s jakýmkoli aspektem. Prázdná hodnota = klíč chybí."
+        },
+        "reminder_at": {
+          "title": "Připomenutí (datum)",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Typ pole „date\". Datum \"YYYY-MM-DD\". Globální pole: datum připomenutí u jakékoli entity. Prázdná hodnota = klíč chybí."
+        }
+      },
+      "patternProperties": {
+        "^obj_": {
+          "$ref": "#/$defs/hiddenObject"
+        }
+      },
+      "additionalProperties": true
+    },
+    "link": {
+      "title": "Vazba",
+      "type": "object",
+      "required": [
+        "to",
+        "type"
+      ],
+      "properties": {
+        "to": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/entityId"
+            }
+          ],
+          "description": "Id cílové entity (musí v bázi existovat)."
+        },
+        "type": {
+          "$ref": "#/$defs/relationType"
+        },
+        "note": {
+          "type": "string",
+          "description": "Volitelná poznámka k vazbě. Prázdnou neukládej."
+        }
+      },
+      "additionalProperties": false
+    },
+    "attachment": {
+      "title": "Příloha",
+      "type": "object",
+      "description": "Metadata přiloženého souboru. Obsah souboru je podle \"storage\": ve vlastnosti \"data\" (embedded), v IndexedDB prohlížeče (indexeddb), nebo v repozitáři / balíčku jako soubor attachments/<id>/<název> (github, pending-github, ZIP). Název souboru v cestě: znaky / \\ a řídicí znaky → \"_\", úvodní tečky nahrazeny, max. 200 znaků.",
+      "required": [
+        "id",
+        "name",
+        "storage"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id přílohy, nově \"att-<uuid>\" (po importu s novými id i holé uuid). Je součástí cesty k souboru."
+        },
+        "name": {
+          "type": "string",
+          "description": "Původní název souboru."
+        },
+        "type": {
+          "type": "string",
+          "description": "MIME typ, výchozí \"application/octet-stream\"."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Velikost v bajtech."
+        },
+        "added_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "storage": {
+          "description": "Kde leží obsah.",
+          "anyOf": [
+            {
+              "const": "github",
+              "description": "V repozitáři na cestě ghPath (vedle pim.json v podadresáři attachments/)."
+            },
+            {
+              "const": "pending-github",
+              "description": "Čeká na nahrání do repozitáře (lokálně v IndexedDB)."
+            },
+            {
+              "const": "indexeddb",
+              "description": "Jen v IndexedDB prohlížeče (klíč = id přílohy)."
+            },
+            {
+              "const": "embedded",
+              "description": "ZASTARALÉ: obsah je ve vlastnosti \"data\" jako base64."
+            },
+            {
+              "const": "reference",
+              "description": "Jen odkaz na externí soubor ve vlastnosti \"ref\"."
+            },
+            {
+              "const": "missing",
+              "description": "Soubor chybí (nebyl v importovaném balíčku)."
+            },
+            {
+              "const": "pending",
+              "description": "ZASTARALÉ: příloha z exportu, jejíž soubor není součástí JSONu."
+            }
+          ]
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "Jen u storage \"embedded\": obsah souboru base64 BEZ předpony \"data:\"."
+        },
+        "ref": {
+          "type": "string",
+          "description": "Jen u storage \"reference\": adresa souboru."
+        },
+        "ghPath": {
+          "type": "string",
+          "description": "Cesta souboru v repozitáři: \"<adresář pim.json>/attachments/<id>/<název>\"."
+        },
+        "ghSha": {
+          "type": "string",
+          "description": "Sha blobu souboru v repozitáři."
+        },
+        "uploadError": {
+          "type": "string",
+          "description": "Text poslední chyby nahrání; po úspěchu klíč zmizí."
+        },
+        "_exportData": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "Jen v JSON záloze: obsah souboru z IndexedDB, base64. Po importu se odstraní."
+        },
+        "_exportType": {
+          "type": "string",
+          "description": "Jen v JSON záloze: MIME typ k _exportData."
+        },
+        "_zipPath": {
+          "type": "string",
+          "description": "Jen v pim.json / pim-export.json uvnitř ZIPu: cesta souboru v archivu \"attachments/<id>/<název>\". Po importu se odstraní."
+        },
+        "cesta": {
+          "type": "string",
+          "description": "Jen v datech offline prohlížeče: relativní cesta k souboru v balíčku."
+        }
+      },
+      "additionalProperties": true
+    },
+    "comment": {
+      "title": "Komentář",
+      "type": "object",
+      "required": [
+        "id",
+        "content"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nově \"c-<uuid>\"."
+        },
+        "author": {
+          "type": "string",
+          "description": "Jméno autora (smí být prázdné)."
+        },
+        "content": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/markdownText"
+            }
+          ],
+          "description": "Text komentáře v Markdownu PIM; úkoly \"- [ ]\" v něm se odškrtávají přímo v textu."
+        },
+        "created_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "updated_at": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/isoDateTime"
+            }
+          ],
+          "description": "Liší-li se od created_at, komentář se zobrazí jako upravený."
+        }
+      },
+      "additionalProperties": true
+    },
+    "legacyAnnotation": {
+      "title": "Anotace (zastaralý formát)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "paragraphHash": {
+          "type": "string"
+        },
+        "paragraphIndex": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "originalText": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "customFieldDef": {
+      "title": "Definice ad-hoc atributu",
+      "type": "object",
+      "required": [
+        "key",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Klíč v attributes."
+        },
+        "label": {
+          "type": "string",
+          "description": "Popisek (aplikace dává stejný jako klíč)."
+        },
+        "type": {
+          "enum": [
+            "text",
+            "textarea",
+            "code",
+            "number",
+            "date",
+            "datetime-local",
+            "tel",
+            "email",
+            "url",
+            "checkbox",
+            "relation"
+          ]
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Jen relation: víc entit (hodnota je pole id)."
+        },
+        "aspectFilter": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          },
+          "description": "Jen relation: povolené aspekty cíle."
+        }
+      },
+      "additionalProperties": true
+    },
+    "aspectFieldDef": {
+      "title": "Definice pole aspektu",
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Klíč v entity.attributes. Klíče jsou sdílené napříč aspekty — stejný klíč v jiném aspektu znamená stejný údaj."
+        },
+        "label": {
+          "type": "string",
+          "description": "Popisek pole; používá se i v ((Popisek)) a v parametrech {{database:…}}."
+        },
+        "type": {
+          "$ref": "#/$defs/fieldType"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Jen select: povolené hodnoty."
+        },
+        "optionLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Jen select: popisky hodnot."
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Jen relation."
+        },
+        "aspectFilter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          },
+          "description": "Jen relation: povolené aspekty cíle."
+        },
+        "template": {
+          "type": "string",
+          "description": "Jen composed / composed_md: šablona s ((Popisek pole)), ((Název)), ((Aspekty)), ((Tagy))."
+        },
+        "help": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "customAspect": {
+      "title": "Vlastní aspekt",
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "fields"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,40}$",
+          "description": "Unikátní klíč; nesmí se shodovat s vestavěným aspektem. Aplikace ho zakládá malými písmeny z popisku."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "type": "string",
+          "description": "Emoji ikona."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectFieldDef"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "template": {
+      "title": "Šablona entity",
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "Zástupné symboly v title, body a řetězcových atributech: {today} = dnešní datum YYYY-MM-DD, {now} = YYYY-MM-DDTHH:MM (UTC), {user} = jméno uživatele z nastavení, {prompt:Otázka} = zeptá se uživatele.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Vlastní šablony \"ct-<uuid>\"; předpona \"tpl-\" je vyhrazená vestavěným."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "aspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tag"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "savedView": {
+      "title": "Uložený pohled",
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "filters": {
+          "$ref": "#/$defs/viewFilters"
+        },
+        "render": {
+          "enum": [
+            "list",
+            "table"
+          ],
+          "description": "Uložené, ale aplikace pohled vždy vykreslí jako tabulku."
+        },
+        "sort": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "type": "string",
+                  "description": "title, updated_at, created_at, date, priority nebo klíč atributu."
+                },
+                "dir": {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "created_at": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/isoDateTime"
+        }
+      },
+      "additionalProperties": true
+    },
+    "viewFilters": {
+      "type": "object",
+      "description": "Filtr pohledu. Hodnota null nebo \"\" = podmínka se nepoužije.",
+      "properties": {
+        "aspect": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tagNot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attach": {
+          "enum": [
+            "yes",
+            "no",
+            "",
+            null
+          ]
+        },
+        "archived": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "inbox": {
+          "enum": [
+            "in",
+            "out",
+            "",
+            null
+          ]
+        },
+        "updatedDays": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "createdDays": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "taskStatus": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deadline": {
+          "enum": [
+            "overdue",
+            "today",
+            "week",
+            "month",
+            "future",
+            "none",
+            "",
+            null
+          ]
+        },
+        "content": {
+          "enum": [
+            "hasUrl",
+            "hasWiki",
+            "hasInclude",
+            "hasAttachments",
+            "hasComments",
+            "hasOpenTasks",
+            "",
+            null
+          ]
+        },
+        "relations": {
+          "enum": [
+            "orphans",
+            "noIncoming",
+            "noOutgoing",
+            "hasIncoming",
+            "hasOutgoing",
+            "",
+            null
+          ]
+        },
+        "confidence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "\"none\", \"any\" nebo id projektu."
+        },
+        "linkTo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linkFrom": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attrFilters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "op"
+            ],
+            "properties": {
+              "aspect": {
+                "type": "string",
+                "description": "Klíč aspektu nebo \"__global__\"."
+              },
+              "key": {
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "equals",
+                  "notEquals",
+                  "contains",
+                  "notContains",
+                  "startsWith",
+                  "endsWith",
+                  "greaterThan",
+                  "lessThan",
+                  "greaterEqual",
+                  "lessEqual",
+                  "between",
+                  "isEmpty",
+                  "isNotEmpty",
+                  "isTrue",
+                  "isFalse"
+                ]
+              },
+              "value": {
+                "description": "Řetězec, u \"between\" objekt {from, to}, u operátorů bez hodnoty null."
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "trashItem": {
+      "title": "Položka koše",
+      "type": "object",
+      "required": [
+        "id",
+        "origId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "\"t-<uuid>\"."
+        },
+        "origId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "aspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          }
+        },
+        "attributes": {
+          "type": "object"
+        },
+        "body": {
+          "type": "string"
+        },
+        "deleted_at": {
+          "$ref": "#/$defs/isoDateTime"
+        }
+      },
+      "additionalProperties": true
+    },
+    "projectGroup": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "aspects",
+        "renderer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "aspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/aspectKey"
+          }
+        },
+        "renderer": {
+          "enum": [
+            "questions",
+            "events",
+            "docs",
+            "notes",
+            "people",
+            "generic"
+          ]
+        }
+      }
+    },
+    "ttViewState": {
+      "type": "object",
+      "description": "Zapamatované období pohledu Sledování času.",
+      "properties": {
+        "range": {
+          "enum": [
+            "today",
+            "yesterday",
+            "3days",
+            "week",
+            "month",
+            "lastMonth",
+            "custom"
+          ]
+        },
+        "customFrom": {
+          "$ref": "#/$defs/dateOrEmpty"
+        },
+        "customTo": {
+          "$ref": "#/$defs/dateOrEmpty"
+        }
+      }
+    },
+    "dbField": {
+      "title": "Sloupec databáze (aspekt Database)",
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Klíč hodnoty v záznamu; aplikace generuje \"col_<base36>_<n>\"."
+        },
+        "label": {
+          "type": "string",
+          "description": "Název sloupce; podle něj se odkazuje ve {{database:…}}."
+        },
+        "type": {
+          "description": "Typ sloupce.",
+          "anyOf": [
+            {
+              "const": "text",
+              "title": "Text"
+            },
+            {
+              "const": "number",
+              "title": "Číslo"
+            },
+            {
+              "const": "date",
+              "title": "Datum"
+            },
+            {
+              "const": "bool",
+              "title": "Ano/Ne"
+            },
+            {
+              "const": "select",
+              "title": "Výběr"
+            },
+            {
+              "const": "composed",
+              "title": "Sloučený"
+            },
+            {
+              "const": "entity",
+              "title": "Entita (odkaz)"
+            },
+            {
+              "const": "dbrecord",
+              "title": "Odkaz na záznam databáze"
+            }
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Jen select."
+        },
+        "template": {
+          "type": "string",
+          "description": "Jen composed: šablona s {{Název sloupce}}."
+        }
+      },
+      "additionalProperties": true
+    },
+    "dbRecord": {
+      "title": "Záznam databáze",
+      "type": "object",
+      "description": "Hodnoty podle dbField.key: text/select → řetězec; number → číslo; date → \"YYYY-MM-DD\"; bool → true/false; entity → id entity; dbrecord → \"<id entity>::<index záznamu>\"; composed se neukládá. Prázdné hodnoty se neukládají (import z CSV ale nechává \"\").",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Volitelné, \"r_<base36>\"."
+        },
+        "_rid": {
+          "type": "string",
+          "description": "Stabilní id řádku (uuid) pro slučování; aplikace ho doplní, nový záznam ho má mít."
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "docBlock": {
+      "title": "Blok strukturovaného dokumentu",
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "level"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "\"blk-<uuid>\"."
+        },
+        "styleId": {
+          "type": "string",
+          "description": "Id stylu z doc_styles nebo \"\"."
+        },
+        "text": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Úroveň zanoření (plochý seznam)."
+        },
+        "collapsed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "docStyle": {
+      "title": "Styl strukturovaného dokumentu",
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "\"st-<uuid>\"."
+        },
+        "name": {
+          "type": "string"
+        },
+        "numbering": {
+          "enum": [
+            "none",
+            "arabic",
+            "lower-alpha",
+            "upper-alpha",
+            "lower-roman",
+            "upper-roman"
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "includeParents": {
+          "type": "boolean"
+        },
+        "headingLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "0 = není nadpis."
+        },
+        "kind": {
+          "enum": [
+            "block",
+            "list-item"
+          ]
+        },
+        "collapsible": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "planTask": {
+      "title": "Úkol plánu (aspekt Plan)",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "level"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "\"t-<7 znaků base36>\"."
+        },
+        "title": {
+          "type": "string",
+          "description": "Název; příznak (emoji) se píše jako předpona názvu."
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start": {
+          "$ref": "#/$defs/date"
+        },
+        "end": {
+          "$ref": "#/$defs/date"
+        },
+        "duration": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Délka ve dnech."
+        },
+        "status": {
+          "type": "string",
+          "description": "Jeden z: Budoucí, Nezahájeno, Probíhá, Blokováno, Splněno, Přerušeno, Zrušeno. U nadřízeného úkolu se dopočítává z podúkolů.",
+          "examples": [
+            "Budoucí",
+            "Nezahájeno",
+            "Probíhá",
+            "Blokováno",
+            "Splněno",
+            "Přerušeno",
+            "Zrušeno"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "Markdown."
+        },
+        "predecessorId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Id předcházejícího úkolu plánu."
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "linkedEntities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entityId"
+          }
+        },
+        "_wbs": {
+          "type": "string",
+          "description": "Dopočítané číslo WBS (\"1.2.3\"); aplikace ho přepisuje."
+        }
+      },
+      "additionalProperties": true
+    },
+    "trackerHistoryItem": {
+      "type": "object",
+      "required": [
+        "ts",
+        "newValue"
+      ],
+      "properties": {
+        "ts": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "oldValue": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "newValue": {
+          "type": "number"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "ttEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "\"tte-<uuid>\"."
+        },
+        "start": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "end": {
+          "$ref": "#/$defs/isoDateTime"
+        }
+      },
+      "additionalProperties": true
+    },
+    "journalEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "date",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "date": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "text": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/markdownText"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "hiddenObject": {
+      "title": "Skrytý objekt (obj_*)",
+      "type": "object",
+      "required": [
+        "name",
+        "content"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Název souboru, např. \"data.json\"."
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "exportPayload": {
+      "title": "Export části dat (pim-export)",
+      "type": "object",
+      "required": [
+        "format",
+        "version",
+        "db"
+      ],
+      "description": "Přenos entit mezi bázemi PIM (dialog Export/Import). Entity jsou očištěné: přílohy jen {id, name, type, size, added_at, storage} (github → \"pending\"), vazby mimo export odstraněné. V ZIP variantě nesou přílohy _zipPath.",
+      "properties": {
+        "format": {
+          "const": "pim-export"
+        },
+        "version": {
+          "type": "integer",
+          "maximum": 1,
+          "description": "Verze formátu exportu (1)."
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "exportedAt": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "scope": {
+          "enum": [
+            "full",
+            "selected",
+            "tags",
+            "view"
+          ]
+        },
+        "exportTags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tag"
+          }
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "sKomentari": {
+              "type": "boolean"
+            },
+            "sSledovanimCasu": {
+              "type": "boolean"
+            },
+            "sOstatnimiTagy": {
+              "type": "boolean"
+            }
+          }
+        },
+        "db": {
+          "type": "object",
+          "required": [
+            "entities"
+          ],
+          "properties": {
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/entity"
+              }
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/tag"
+              }
+            },
+            "savedViews": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/savedView"
+              }
+            },
+            "customTemplates": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/template"
+              }
+            },
+            "customAspects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/customAspect"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "entityVersion": {
+      "title": "Uložená verze entity (pim-entity-version)",
+      "type": "object",
+      "required": [
+        "format",
+        "entity"
+      ],
+      "properties": {
+        "format": {
+          "const": "pim-entity-version"
+        },
+        "version": {
+          "const": 1
+        },
+        "savedAt": {
+          "$ref": "#/$defs/isoDateTime"
+        },
+        "entity": {
+          "description": "Snímek entity; místo attachments má attachments_summary [{name, type, size}].",
+          "allOf": [
+            {
+              "$ref": "#/$defs/entity"
+            }
+          ],
+          "properties": {
+            "attachments_summary": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
