@@ -34,6 +34,6 @@ Token se čte z localStorage pod klíčem `dkm-github-token` — stejným jako D
 
 ## Zásady
 
-Česky, přístupnost na prvním místě: H1 = název seznamu, karty seznamů jsou odkazy `<a href>`,
+Česky, přístupnost na prvním místě: H1 = název seznamu, karty seznamů jsou ARIA taby (`role=tablist/tab/tabpanel`, šipky, Home, End; prvky zůstávají `<a href>`), „Kdo jsem“ a Uložit / Načíst a sloučit jsou dole na stránce,
 `aria-live` jen pro krátká potvrzení (`hlaska()`), ladicí výpis na stránce (`dbg()`), žádné
 `position: sticky/fixed`, po překreslení se drží ohnisko (`data-fk`). Před nasazením `node --check`.
