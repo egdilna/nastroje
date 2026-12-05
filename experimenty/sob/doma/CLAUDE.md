@@ -10,7 +10,7 @@ Soubor je platný `.dkmdata`, takže model i data jde spravovat v DKM.
 - `ty_doma_poznamka` — Doma poznámka: Obsah (textarea), Kdo, Uzavřená, V seznamu, Zadal
 - `ty_doma_seznam` — Doma seznam: Checklist, Kdo, V seznamu, Zadal
 - `ty_doma_zarazeni` — Doma seznam zařazení (karty nahoře): Druh (číselník `Úkoly` / `Poznámky a seznamy`)
-- `ty_doma_uzivatel` — Doma uživatel: Barva (číselník 8 barev, mapa `BARVY`)
+- `ty_doma_uzivatel` — Doma uživatel: Barva (číselník 9 barev, mapa `BARVY`)
 
 Uživatelé a seznamy zařazení se zakládají v DKM; aplikace nastavení nemá.
 
