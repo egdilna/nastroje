@@ -14,6 +14,13 @@ Soubor je platný `.dkmdata`, takže model i data jde spravovat v DKM.
 
 Uživatelé a seznamy zařazení se zakládají v DKM; aplikace nastavení nemá.
 
+## Rozhraní
+
+V seznamu je u úkolu zaškrtávátko Hotovo, název jako odkaz na detail (`#e/<id>`) a tlačítko
+Přeplánovat, které rozbalí textové pole (rozpoznání termínu jako v názvu, Esc zavře). Poznámky
+a zaškrtávací seznamy mají v seznamu nadpis-odkaz na detail. Detail ukazuje všechny údaje
+(URL, poznámky, kdo, zadal…) a teprve odtud se otevírá úprava a mazání.
+
 ## Synchronizace
 
 Převzato z DKM (`dkm/dkm-sync-cs.md`): trojcestné slučování (`slucProjekty`, `slucEntitu`…),
