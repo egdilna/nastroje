@@ -1,0 +1,32 @@
+# Doma — pokyny k nástroji
+
+Jednosouborová aplikace (`index.html`) na domácí úkoly, poznámky a zaškrtávací seznamy.
+Je to jen frontend nad souborem `michalradacz/mojedata/doma.dkmdata` (cesta je pevně v kódu).
+Soubor je platný `.dkmdata`, takže model i data jde spravovat v DKM.
+
+## Datový model (identifikátory jsou pevně v kódu, konstanty `TY` a `AT`)
+
+- `ty_doma_ukol` — Doma úkol: Kdo (vazba multi na uživatele), Termín (date), Čas (text HH:MM), Hotovo, Důležitý, URL, Poznámky (textarea), V seznamu, Zadal
+- `ty_doma_poznamka` — Doma poznámka: Obsah (textarea), Kdo, Uzavřená, V seznamu, Zadal
+- `ty_doma_seznam` — Doma seznam: Checklist, Kdo, V seznamu, Zadal
+- `ty_doma_zarazeni` — Doma seznam zařazení (karty nahoře): Druh (číselník `Úkoly` / `Poznámky a seznamy`)
+- `ty_doma_uzivatel` — Doma uživatel: Barva (číselník 8 barev, mapa `BARVY`)
+
+Uživatelé a seznamy zařazení se zakládají v DKM; aplikace nastavení nemá.
+
+## Synchronizace
+
+Převzato z DKM (`dkm/dkm-sync-cs.md`): trojcestné slučování (`slucProjekty`, `slucEntitu`…),
+optimistický zápis se `sha`, ze které jsme vyšli (při 409/422 sloučit a nejvýš 3 pokusy),
+záložní čtení blobu nad 1 MB, zápis nad 1 MB přes Git Data API bez `force`, hlídání posledního
+commitu (20 s / 120 s), automatické ukládání po 2,5 s ticha, editor se slučuje trojcestně nad
+jednou entitou. Pojistka: dokud se soubor nenačte (`state.nacteno`), nic se neukládá.
+
+Token se čte z localStorage pod klíčem `dkm-github-token` — stejným jako DKM; funguje to proto,
+že aplikace běží na stejném originu (nastroje.egdilna.cz).
+
+## Zásady
+
+Česky, přístupnost na prvním místě: H1 = název seznamu, karty seznamů jsou odkazy `<a href>`,
+`aria-live` jen pro krátká potvrzení (`hlaska()`), ladicí výpis na stránce (`dbg()`), žádné
+`position: sticky/fixed`, po překreslení se drží ohnisko (`data-fk`). Před nasazením `node --check`.
