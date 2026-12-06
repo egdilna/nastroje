@@ -1499,3 +1499,14 @@ poznámkou) a jedním `save()`. Dřív by každé kliknutí znamenalo uložení 
 Překresluje se jen sekce trackeru a fokus se vrací na stisknuté tlačítko. Vstup do
 editace rozpracovanou hodnotu zahodí (edit mód má vlastní průběh přes tlačítko Hotovo).
 Jen v aplikaci, šablona prohlížeče tracker nemá. Hlídá to `pim/testy/tracker-ulozeni.mjs`.
+
+### Statistiky trackeru
+
+`trackerAnalyza(entity, nyni)` je **čistý výpočet** nad `tracker_history` (nic se neukládá,
+`nyni` jde zvenčí kvůli testům), `trackerAnalyzaHtml()` z něj skládá sekci **📈 Statistiky**
+pod grafem — jen v režimu čtení. Hodnota v čase je krokově poslední záznam do té chvíle;
+procenta se počítají proti stavu na začátku období a u nulového výchozu se nevypisují.
+Tendence je sklon proložené přímky poměřený `max(|průměr|, rozsah historie)`, ne holý rozdíl
+první a poslední hodnoty. Sekce jsou `details.section-collapsible` s `id`, takže jejich
+rozbalení přežije `render()` i překreslení sekce po tlačítkách ±. Hlídá to
+`pim/testy/tracker-statistiky.mjs` (známá řada, krajní případy s nulou, kanárek na data).
