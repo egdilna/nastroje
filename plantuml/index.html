@@ -62,6 +62,14 @@ button:focus{outline:2px solid #f90;outline-offset:1px}
 .tree-item .badge.usecase{background:#1565c0}
 .tree-item .badge.divider,.tree-item .badge.autonumber{background:#444}
 .tree-item .badge.branch{background:#aaa;color:#000}
+.tree-toggle{flex-shrink:0;width:1.6em;height:1.6em;padding:0;margin:0;border:1px solid transparent;border-radius:3px;background:transparent;color:#1e3a5f;font-size:1.15em;line-height:1;cursor:pointer}
+.tree-toggle:hover{background:#e3ecf5;border-color:#1e3a5f}
+.tree-toggle:focus{outline:2px solid #f90;outline-offset:1px}
+.tree-toggle-spacer{flex-shrink:0;display:inline-block;width:1.6em}
+.tree-collapse-bar{display:flex;gap:.3em;margin:-.2em 0 .5em}
+.tree-collapse-bar button{padding:.15em .55em;font-size:.85em;background:#fff;border:1px solid #888;border-radius:3px;cursor:pointer}
+.tree-collapse-bar button:hover{background:#eef;border-color:#1e3a5f}
+.tree-collapse-bar button:focus{outline:2px solid #f90;outline-offset:1px}
 .tree-item .done-check{flex-shrink:0;margin:0 .25em 0 0;cursor:pointer}
 .tree-item .done-check:focus{outline:2px solid #f90;outline-offset:1px}
 .tree-filter{display:flex;gap:.3em;align-items:center;flex-wrap:wrap;margin-bottom:.5em;padding:.3em;background:#f0f4f9;border:1px solid #d0d4dc;border-radius:3px}
@@ -9440,18 +9448,27 @@ function setupTreeKeyNav(container){
     // Aktivní prvek musí být uvnitř .tree-item
     const item = e.target.closest && e.target.closest('.tree-item');
     if(!item) return;
-    const allItems = Array.from(container.querySelectorAll('.tree-item'));
+    // Položky ve sbalené větvi se přeskakují.
+    const allItems = Array.from(container.querySelectorAll('.tree-item'))
+      .filter(it => !it.closest('[hidden]'));
     const itemIdx = allItems.indexOf(item);
     if(itemIdx < 0) return;
     // Focusable prvky v rámci aktuálního řádku
     const rowFocusable = Array.from(item.querySelectorAll('a, button'));
     const inRowIdx = rowFocusable.indexOf(e.target);
+    // + / − (i na numerické klávesnici) rozbalí / sbalí položku s potomky.
+    const tg = item.querySelector(':scope > .tree-toggle');
+    if(tg && (e.key === '+' || e.key === '-') && e.target.tagName !== 'INPUT'){
+      const expanded = tg.getAttribute('aria-expanded') === 'true';
+      if((e.key === '+') !== expanded){ e.preventDefault(); tg.click(); }
+      return;
+    }
     switch(e.key){
       case 'ArrowDown': {
         e.preventDefault();
         const next = allItems[itemIdx + 1];
         if(next){
-          const link = next.querySelector('a, button');
+          const link = (next.querySelector('a.label') || next.querySelector('a, button'));
           if(link) link.focus();
         }
         break;
@@ -9460,7 +9477,7 @@ function setupTreeKeyNav(container){
         e.preventDefault();
         const prev = allItems[itemIdx - 1];
         if(prev){
-          const link = prev.querySelector('a, button');
+          const link = (prev.querySelector('a.label') || prev.querySelector('a, button'));
           if(link) link.focus();
         }
         break;
@@ -9483,7 +9500,7 @@ function setupTreeKeyNav(container){
         e.preventDefault();
         const first = allItems[0];
         if(first){
-          const link = first.querySelector('a, button');
+          const link = (first.querySelector('a.label') || first.querySelector('a, button'));
           if(link) link.focus();
         }
         break;
@@ -9492,7 +9509,7 @@ function setupTreeKeyNav(container){
         e.preventDefault();
         const last = allItems[allItems.length - 1];
         if(last){
-          const link = last.querySelector('a, button');
+          const link = (last.querySelector('a.label') || last.querySelector('a, button'));
           if(link) link.focus();
         }
         break;
@@ -9873,6 +9890,125 @@ function renderModelTree(d){
   // v každé render funkci — ale tady to uděláme retroaktivně, ať to funguje
   // pro všechny typy diagramů bez úprav v každé z nich.
   _markHiddenTreeItems(d, root);
+  addTreeCollapse(d, root);
+}
+
+// === SBALOVÁNÍ STROMU =========================================
+// Retroaktivně (pro všechny typy diagramů naráz) projde vykreslený strom: každá
+// položka <li>, která má pod sebou vnořený seznam, dostane vlevo tlačítko
+// ▾/▸ pro sbalení a rozbalení. Stav se drží v paměti pro každý diagram zvlášť,
+// klíčem je řetězec popisků od kořene (přežije překreslení i přesun mezi sourozenci;
+// přejmenování prvku ho rozbalí). Položka, pod kterou leží vybraný prvek, se vždy
+// rozbalí — výběr nesmí zůstat schovaný.
+const treeCollapsed = {}; // id diagramu → Set klíčů sbalených položek
+function _treeCollapseSet(d){
+  const k = d.id || '__';
+  return treeCollapsed[k] || (treeCollapsed[k] = new Set());
+}
+// Klíč: viditelný text odkazu (aria-label nese i příznak „vybraný“, ten se mění).
+function _treeItemText(item){
+  const a = item && item.querySelector('a.label');
+  return a ? (a.textContent || '').trim() : '';
+}
+// Jméno pro popisek tlačítka: aria-label bez příznaku výběru.
+function _treeItemName(item){
+  const a = item && item.querySelector('a.label');
+  if(!a) return '';
+  let t = (a.getAttribute('aria-label') || a.textContent || '').trim();
+  if(L.fn.selected && t.endsWith(L.fn.selected)) t = t.slice(0, -L.fn.selected.length);
+  return t.trim();
+}
+function _treeSetExpanded(li, btn, sub, expanded){
+  const name = _treeItemName(btn.parentNode);
+  const en = getLang() === 'en';
+  sub.hidden = !expanded;
+  btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  btn.textContent = expanded ? '▾' : '▸';
+  const lab = (expanded ? (en ? 'Collapse' : 'Sbalit') : (en ? 'Expand' : 'Rozbalit')) + ': ' + name;
+  btn.setAttribute('aria-label', lab);
+  btn.title = lab;
+  li.classList.toggle('collapsed', !expanded);
+}
+function addTreeCollapse(d, root){
+  const set = _treeCollapseSet(d);
+  const toggles = [];
+  // Klíč položky: popisky předků + vlastní, u shodných sourozenců pořadí výskytu.
+  function keyFor(li){
+    const parts = [];
+    let cur = li;
+    while(cur && cur !== root){
+      if(cur.tagName === 'LI'){
+        const it = Array.from(cur.children).find(c => c.classList && c.classList.contains('tree-item'));
+        const t = _treeItemText(it);
+        let n = 0;
+        const par = cur.parentNode;
+        if(par) Array.from(par.children).forEach(sib => {
+          if(sib === cur) return;
+          if(sib.compareDocumentPosition(cur) & Node.DOCUMENT_POSITION_FOLLOWING){
+            const si = Array.from(sib.children).find(c => c.classList && c.classList.contains('tree-item'));
+            if(_treeItemText(si) === t) n++;
+          }
+        });
+        parts.unshift(t + '#' + n);
+      } else if(cur.tagName === 'SECTION'){
+        const h = cur.querySelector(':scope > h4');
+        parts.unshift('§' + (h ? h.textContent : ''));
+      }
+      cur = cur.parentNode;
+    }
+    return parts.join(' / ');
+  }
+  root.querySelectorAll('li').forEach(li => {
+    const item = Array.from(li.children).find(c => c.classList && c.classList.contains('tree-item'));
+    const sub = Array.from(li.children).find(c => c.tagName === 'UL');
+    if(!item || !sub || !sub.querySelector('.tree-item')) return;
+    const key = keyFor(li);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tree-toggle';
+    btn.setAttribute('aria-controls', sub.id || (sub.id = 'tsub' + Math.random().toString(36).slice(2, 9)));
+    item.insertBefore(btn, item.firstChild);
+    // Vybraný prvek uvnitř → rozbalit a zapomenout sbalení.
+    if(sub.querySelector('.tree-item.selected')) set.delete(key);
+    _treeSetExpanded(li, btn, sub, !set.has(key));
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const expand = sub.hidden;
+      if(expand) set.delete(key); else set.add(key);
+      _treeSetExpanded(li, btn, sub, expand);
+    });
+    toggles.push({ li, btn, sub, key });
+  });
+  if(!toggles.length) return;
+  // Zarovnání: sourozenci bez potomků dostanou prázdné místo místo tlačítka.
+  const lists = new Set(toggles.map(t => t.li.parentNode));
+  lists.forEach(ul => {
+    Array.from(ul.children).forEach(li => {
+      const item = Array.from(li.children).find(c => c.classList && c.classList.contains('tree-item'));
+      if(item && !item.querySelector(':scope > .tree-toggle')){
+        const sp = document.createElement('span');
+        sp.className = 'tree-toggle-spacer';
+        sp.setAttribute('aria-hidden', 'true');
+        item.insertBefore(sp, item.firstChild);
+      }
+    });
+  });
+  // Sbalit vše / Rozbalit vše.
+  const en = getLang() === 'en';
+  const bar = el('div', { class:'tree-collapse-bar', role:'group',
+    'aria-label': en ? 'Tree outline' : 'Osnova stromu' });
+  const all = expand => () => {
+    toggles.forEach(t => {
+      if(expand) set.delete(t.key);
+      else if(!t.sub.querySelector('.tree-item.selected')) set.add(t.key);
+      _treeSetExpanded(t.li, t.btn, t.sub, expand || !set.has(t.key));
+    });
+  };
+  bar.appendChild(el('button', { type:'button', onclick: all(false) }, en ? 'Collapse all' : 'Sbalit vše'));
+  bar.appendChild(el('button', { type:'button', onclick: all(true) }, en ? 'Expand all' : 'Rozbalit vše'));
+  const filter = root.querySelector('.tree-filter');
+  if(filter && filter.parentNode === root) filter.after(bar);
+  else root.insertBefore(bar, root.firstChild);
 }
 
 // Retroaktivní post-processing stromu: přejde všechny .tree-item a pokud

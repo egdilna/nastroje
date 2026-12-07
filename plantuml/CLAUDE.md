@@ -214,6 +214,13 @@ server vynechán = gitlab.com). `parseGhPath` je rozcestník a vrací `kind:'git
   ladění `debug(label, data)` do `#debugContent`.
 - Strom má vlastní klávesovou navigaci (`setupTreeKeyNav`) a položky se staví přes `treeItem(…)`
   s badge, stavem hotovo a příznakem skrytí — nové stromy stav prvků respektují.
+- **Sbalování stromu** (`addTreeCollapse`, volá se na konci `renderModelTree`) je retroaktivní pro
+  všechny typy: každé `<li>` s `.tree-item` a vnořeným `<ul>` dostane `button.tree-toggle`
+  (`aria-expanded`, `aria-controls`), sourozenci `.tree-toggle-spacer`. Stav v paměti
+  `treeCollapsed[d.id]` (Set), klíč = text popisků od kořene + pořadí shodných sourozenců
+  (`_treeItemText`, ne aria-label — ten nese „vybráno“). Větev s vybraným prvkem se vždy rozbalí.
+  `setupTreeKeyNav` přeskakuje položky pod `[hidden]` a obsluhuje `+`/`-`. Nový strom stačí
+  stavět jako vnořené `<ul>`/`<li>` a sbalování funguje samo.
 - `validateDiagram(diagram)` kontroluje konzistenci modelu; při rozšíření modelu doplň kontroly.
 - Vygenerovaný HTML export obsahuje vlastní `<style>` a `<script>` skládaný v kódu
   (ř. 14861+, 15026+) — pozor, jsou to řetězce, ne kód souboru; při hledání se snadno pletou.
