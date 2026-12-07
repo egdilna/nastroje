@@ -9,7 +9,7 @@ Soubor je platný `.dkmdata`, takže model i data jde spravovat v DKM.
 - `ty_doma_ukol` — Doma úkol: Kdo (vazba multi na uživatele), Termín (date), Čas (text HH:MM), Hotovo, Důležitý, URL, Poznámky (textarea), V seznamu, Zadal
 - `ty_doma_poznamka` — Doma poznámka: Obsah (textarea), Kdo, Uzavřená, V seznamu, Zadal
 - `ty_doma_seznam` — Doma seznam: Checklist, Kdo, V seznamu, Zadal
-- `ty_doma_zarazeni` — Doma seznam zařazení (karty nahoře): Druh (číselník `Úkoly` / `Poznámky a seznamy`), Defaultně přiřazeno (`a_doma_zar_kdo`, vazba multi na uživatele)
+- `ty_doma_zarazeni` — Doma seznam zařazení (karty nahoře): Druh (číselník `Úkoly` / `Poznámky a seznamy`), Defaultně přiřazeno (`a_doma_zar_kdo`, vazba multi na uživatele), Pořadí (`a_doma_zar_poradi`, číslo – řadí taby; bez pořadí na konec, pak podle názvu)
 - `ty_doma_uzivatel` — Doma uživatel: Barva (číselník 9 barev, mapa `BARVY`)
 
 Uživatelé a seznamy zařazení se zakládají v DKM; aplikace nastavení nemá.
