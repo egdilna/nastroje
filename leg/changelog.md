@@ -2,6 +2,11 @@
 
 Formát vychází z [Keep a Changelog 1.1.0](https://keepachangelog.com/cs/1.1.0/), verze podle sémantického verzování.
 
+## [1.25.2] — 2026-12-07
+
+### Opraveno
+- Prázdné hlavy v textu předpisu (např. hlavy 9–11 zákona 365/2000 Sb.): e-Sbírka tam má paragrafy zavěšené pod nadpisem hlavy, ne pod hlavou, a aplikace je proto v textu i obsahu vynechala. Ustanovení pod nadpisem se nyní zobrazí v hlavě. Stačí stránku načíst znovu, nic se nestahuje.
+
 ## [1.25.1] — 2026-11-30
 
 ### Opraveno
