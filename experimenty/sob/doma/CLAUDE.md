@@ -41,3 +41,9 @@ Token se čte z localStorage pod klíčem `dkm-github-token` — stejným jako D
 Česky, přístupnost na prvním místě: H1 = název seznamu, karty seznamů jsou ARIA taby (`role=tablist/tab/tabpanel`, šipky, Home, End; prvky zůstávají `<a href>`), „Kdo jsem“, stavový řádek (#stav), Uložit / Načíst a sloučit, historie a ladění jsou dole ve sbaleném `<details id="d-dole">`; nahoře se (#varovani) ukáže jen chyba načtení nebo pozastavené ukládání,
 `aria-live` jen pro krátká potvrzení (`hlaska()`), ladicí výpis na stránce (`dbg()`), žádné
 `position: sticky/fixed`, po překreslení se drží ohnisko (`data-fk`). Před nasazením `node --check`.
+
+## Instalace jako aplikace (PWA)
+
+`manifest.webmanifest`, ikony (`ikona-*.png`, `apple-touch-icon.png`) a `sw.js` umožňují instalaci
+(Android Chrome: Další možnosti → Instalovat aplikaci). `sw.js` dělá „nejdřív síť“ jen pro soubory
+aplikace na vlastním originu, GitHub API neobsluhuje. Při změně seznamu souborů zvyš `MEZIPAMET`.
