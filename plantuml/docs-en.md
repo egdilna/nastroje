@@ -580,6 +580,8 @@ Above the tree there is a **filter:**
 
 Elements have a **Done** checkbox (informative — it is not generated into PlantUML).
 
+**Collapsing the hierarchy:** an element with nested elements (message groups and branches in a sequence diagram, conditions, loops and partitions in an activity diagram, composite states, packages, systems, component groups, deployment nodes, networks, mind map and WBS nodes…) has a **▾ / ▸** button on the left to collapse and expand it. Above the tree there are **Collapse all** and **Expand all** buttons. From the keyboard, **−** collapses the item and **+** expands it; the up/down arrows skip collapsed elements. The collapsed state is remembered per diagram while the window is open; selecting an element inside a collapsed branch (e.g. via a cross-reference) expands that branch automatically.
+
 ### Insertion rules
 
 The toolbar buttons add a new element according to the current selection:

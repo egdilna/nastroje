@@ -580,6 +580,8 @@ Nad stromem je **filtr:**
 
 Prvky mají checkbox **Hotovo** (informativní — negeneruje se do PlantUML).
 
+**Sbalování hierarchie:** prvek, pod kterým jsou vnořené prvky (skupiny a větve zpráv v sekvenčním diagramu, podmínky, cykly a oddíly v aktivitním, složené stavy, balíčky, systémy, skupiny komponent, uzly nasazení, sítě, uzly myšlenkové mapy a WBS…), má vlevo tlačítko **▾ / ▸** pro sbalení a rozbalení. Nad stromem jsou tlačítka **Sbalit vše** a **Rozbalit vše**. Z klávesnice sbalí položku **−** a rozbalí **+**; šipky nahoru/dolů sbalené prvky přeskakují. Stav sbalení se pamatuje pro každý diagram po dobu práce v okně; když vyberete prvek uvnitř sbalené větve (např. křížovým odkazem), větev se sama rozbalí.
+
 ### Pravidla vkládání
 
 Tlačítka v toolbaru přidávají nový prvek podle aktuálního výběru:
