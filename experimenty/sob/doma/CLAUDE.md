@@ -60,3 +60,7 @@ aplikace na vlastním originu, GitHub API neobsluhuje. Při změně seznamu soub
 ## Mazání
 
 Tlačítko Smazat položku nemaže, ale archivuje (`archived: true`); v DKM zůstane v Archivu. Aplikace archivované entity nikde nezobrazuje (seznamy, detail, hledání, oznámení).
+
+## Wiki odkazy
+
+`[[Název]]` v Markdownu (poznámky, obsah) se vykreslí jako odkaz do DKM na entitu téhož názvu (`odkazDkm()+'#entity/<id>'`, nová karta); shoda názvu bez ohledu na velikost písmen, archivované se nepočítají. Bez shody zůstane prostý text.
