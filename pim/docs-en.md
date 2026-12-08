@@ -1531,6 +1531,8 @@ On **GitLab** the attributes are `glpath` (entity body, **☁ Save to GitLab** b
 
 The token is picked by server from the **GitLab tokens** section, and **it does not matter where the database itself lives** — the database can be on GitHub while the entity body is saved to GitLab (even to a different server than the database). An existing file is overwritten, a missing one is created.
 
+**Export to a repository — `ghexportpath`, `glexportpath`.** The path has the same form as `ghpath` / `glpath`, but what is saved there is not the bare body but the **entity export in Markdown** — exactly the file **📥 Download MD** would produce, including what you ticked in the dialog (attributes, links, comments…) and with wiki links turned into a bold name. The **🖨 Export / print** dialog then shows **☁ Save MD to GitHub** or **☁ Save MD to GitLab** (both for an entity with both attributes). An existing file is overwritten, a missing one is created.
+
 The attributes are independent: an entity can have any of them or all at once — each button saves a different file to a different location.
 
 ### Wiki links in exports: bold title, aspects in italics

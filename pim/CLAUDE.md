@@ -594,6 +594,15 @@ Hlídá to `pim/testy/export-bez-odkazu.mjs` (45 kontrol: podoba ve všech čty�
 proti témuž očekávání, `<w:b/>` i `<w:i/>` v DOCX po běhách, kanárek na zdrojová těla
 i komentáře — přepisuje se jen ve výstupu, do dat se nesahá).
 
+## Export do repozitáře: `ghexportpath` / `glexportpath`
+
+Vedle `ghpath` / `glpath` (holé rozexpandované tělo) jsou atributy `ghexportpath`
+a `glexportpath`: v dialogu Export / tisk přidají tlačítka **☁ Uložit MD na GitHub / GitLab**
+(`eex-gh-push`, `eex-gl-push`). Zapisuje se **tentýž Markdown jako „Stáhnout MD"**
+(`exportEntityMarkdownBase64` = `prepisWikiOdkazyVMarkdownu(renderEntityAsMarkdown(model))`)
+i s volbami z dialogu, přes společnou `pushToGhPath`. Druhou kopii skládání exportu nepiš.
+Jen v aplikaci. Hlídá to `pim/testy/export-do-repozitare.mjs`.
+
 ## Hlášení o průběhu se nepředčítá
 
 `toast()` zapisuje i do `#status-region`, což je `role="status" aria-live="polite"` —
