@@ -30,6 +30,10 @@ u seznamu zařazení, jinak ten, kdo ji zadává.
 
 V zobrazení po dnech je čas (u Po termínu datum a čas) před názvem úkolu, za názvem odkazy na skupiny; dny se člení podnadpisy Celý den / Ráno (do 9:00) / Dopoledne (do 12:00) / Odpoledne (do 17:00) / Večer.
 
+Úkol má i Checklist (`a_doma_ukol_checklist`, podúkoly) – v detailu se odškrtává stejně jako zaškrtávací seznam (`seznamTelo`, `chkAttr`), v přehledu je „podúkoly X z Y“, v editoru textové pole po řádcích.
+
+Fulltextové hledání: formulář `#f-hledat` v hlavičce, výsledky na `#q/<text>` (`hledaniHtml`) – všechny úkoly, poznámky a seznamy bez ohledu na filtr, v názvu, poznámkách, obsahu, URL i položkách checklistu, bez diakritiky, všechna slova musí sedět.
+
 ## Synchronizace
 
 Převzato z DKM (`dkm/dkm-sync-cs.md`): trojcestné slučování (`slucProjekty`, `slucEntitu`…),
