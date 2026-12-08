@@ -9,6 +9,7 @@ Soubor je platný `.dkmdata`, takže model i data jde spravovat v DKM.
 - `ty_doma_ukol` — Doma úkol: Kdo (vazba multi na uživatele), Termín (date), Čas (text HH:MM), Hotovo, Důležitý, URL, Poznámky (textarea), V seznamu, Zadal
   - opakování: `a_doma_ukol_opak` (číselník Po dnech / Po týdnech / Po měsících), `a_doma_ukol_interval` (N), `a_doma_ukol_den` (den v měsíci); po splnění vznikne kopie s dalším termínem počítaným ode dne splnění (`zalozOpakovani`, `dalsiTermin`)
 - `ty_doma_oznameni` — Doma oznámení pro zadavatele: Pro, Kdo změnil, Akce (Splněno / Znovu otevřeno / Přeplánováno / Upraveno / Smazáno), Úkol; název = text oznámení. Vzniká (`oznam`), když s úkolem pracuje někdo jiný než Zadal; novější oznámení stejného druhu k témuž úkolu nahradí starší. Přečtení = smazání entity. Zobrazuje se nahoře ve sbaleném `<details>` (`renderOznameni`).
+- `ty_doma_skupina` — Doma skupina: Klíčová slova (text, odděleno čárkou), Pořadí, Kdo (prázdné = pro všechny). Položka patří do skupiny, když normalizovaný název (bez diakritiky, malá písmena) obsahuje klíčové slovo na začátku slova (`skupinyPolozky`). Přepínač Seskupit (podle dne / podle skupin, localStorage `doma-seskupeni`), odkazy `#g/<id>` přepnou na skupiny a skočí na nadpis skupiny.
 - `ty_doma_poznamka` — Doma poznámka: Obsah (textarea), Kdo, Uzavřená, V seznamu, Zadal
 - `ty_doma_seznam` — Doma seznam: Checklist, Kdo, V seznamu, Zadal
 - `ty_doma_zarazeni` — Doma seznam zařazení (karty nahoře): Druh (číselník `Úkoly` / `Poznámky a seznamy`), Defaultně přiřazeno (`a_doma_zar_kdo`, vazba multi na uživatele), Pořadí (`a_doma_zar_poradi`, číslo – řadí taby; bez pořadí na konec, pak podle názvu)
@@ -26,6 +27,8 @@ prvních 255 znaků poznámky jako prostý text, resp. první tři nezaškrtnut�
 
 Přiřazení nové položky (`vychoziKdo`): jméno uživatele na začátku názvu, jinak Defaultně přiřazeno
 u seznamu zařazení, jinak ten, kdo ji zadává.
+
+V zobrazení po dnech je čas (u Po termínu datum a čas) před názvem úkolu, za názvem odkazy na skupiny; dny se člení podnadpisy Celý den / Ráno (do 9:00) / Dopoledne (do 12:00) / Odpoledne (do 17:00) / Večer.
 
 ## Synchronizace
 
