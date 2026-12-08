@@ -56,3 +56,7 @@ Token se čte z localStorage pod klíčem `dkm-github-token` — stejným jako D
 `manifest.webmanifest`, ikony (`ikona-*.png`, `apple-touch-icon.png`) a `sw.js` umožňují instalaci
 (Android Chrome: Další možnosti → Instalovat aplikaci). `sw.js` dělá „nejdřív síť“ jen pro soubory
 aplikace na vlastním originu, GitHub API neobsluhuje. Při změně seznamu souborů zvyš `MEZIPAMET`.
+
+## Mazání
+
+Tlačítko Smazat položku nemaže, ale archivuje (`archived: true`); v DKM zůstane v Archivu. Aplikace archivované entity nikde nezobrazuje (seznamy, detail, hledání, oznámení).
