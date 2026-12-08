@@ -22050,10 +22050,7 @@ function openEntityExportDialog(entity) {
   // Pomocné statistiky pro UI (kolik atributů/komentářů má)
   const filledByAspect = {};
   (entity.aspects || []).forEach(ak => {
-    filledByAspect[ak] = aspectFields(ak).filter(f => {
-      const v = entity.attributes && entity.attributes[f.key];
-      return v !== undefined && v !== '' && v !== null;
-    });
+    filledByAspect[ak] = poleAspektuSHodnotou(entity, ak);
   });
   const customAttrCount = (() => {
     const knownKeys = new Set();
@@ -32255,6 +32252,36 @@ function getProjectTasksForExport(project) {
   return ['todo', 'in_progress', 'waiting', 'done'].map(k => cols[k]).filter(c => c.tasks.length > 0);
 }
 
+// Pole aspektu, která mají pro export hodnotu. Složené atributy (composed,
+// composed_md) se neukládají — vyhodnotí se ze vzorce a hodnotu mají, když
+// výsledek není prázdný. JEDINÉ místo tohoto pravidla: bere ho dialog Export / tisk
+// (nabídka zaškrtávátek) i buildEntityExportModel (obsah výstupu). Dřív měl dialog
+// vlastní kopii, která brala jen uložené hodnoty, takže aspekt se samými složenými
+// atributy hlásil „žádné vyplněné atributy" a nešel vybrat ani odebrat.
+function jeSlozenePole(f) {
+  return !!f && (f.type === 'composed' || f.type === 'composed_md');
+}
+function hodnotaPoleProExport(entity, f) {
+  if (jeSlozenePole(f)) {
+    if (!f.template) return '';
+    const v = evaluateComposedTemplate(entity, f.template);
+    return (v && String(v).trim()) ? v : '';
+  }
+  const v = entity.attributes && entity.attributes[f.key];
+  return (v === undefined || v === null) ? '' : v;
+}
+function poleAspektuSHodnotou(entity, ak) {
+  const jeDiagram = (entity.aspects || []).includes('Diagram');
+  return aspectFields(ak).filter(f => {
+    if (!f || !f.key) return false;
+    // source u Diagramu se nezobrazuje v atributech (má vlastní sekci Diagram)
+    if (jeDiagram && f.key === 'source') return false;
+    // tt_* interní pole time trackingu se nezobrazují
+    if (f.key.startsWith('tt_')) return false;
+    return hodnotaPoleProExport(entity, f) !== '';
+  });
+}
+
 function buildEntityExportModel(entity, selection) {
   const e = entity;
   // Pokud selection není zadán, vše true (zpětně kompatibilní)
@@ -32305,31 +32332,14 @@ function buildEntityExportModel(entity, selection) {
   };
 
   const knownKeys = new Set();
-  const _expIsDiagram = (e.aspects || []).includes('Diagram');
   (e.aspects || []).forEach(ak => {
     const fields = aspectFields(ak);
     fields.forEach(f => knownKeys.add(f.key));
     // Filtrovat dle selection
     const aspectSel = sel.attributesByAspect ? sel.attributesByAspect[ak] : null;
     if (sel.attributesByAspect && !aspectSel) return; // aspekt vyloučen
-    const filled = fields.filter(f => {
-      // source u Diagramu se nezobrazuje v atributech (má vlastní sekci Diagram)
-      if (_expIsDiagram && f.key === 'source') return false;
-      // tt_* interní pole time trackingu se nezobrazují
-      if (f.key && f.key.startsWith('tt_')) return false;
-      // Composed pole: dosadit do hodnoty, vyloučit pokud výsledek prázdný
-      if (f.type === 'composed' || f.type === 'composed_md') {
-        if (!f.template) return false;
-        const evaluated = evaluateComposedTemplate(e, f.template);
-        if (!evaluated.trim()) return false;
-        if (aspectSel && aspectSel[f.key] === false) return false;
-        return true;
-      }
-      const v = e.attributes && e.attributes[f.key];
-      if (v === undefined || v === '' || v === null) return false;
-      if (aspectSel && aspectSel[f.key] === false) return false; // konkrétní atribut odznačen
-      return true;
-    });
+    const filled = poleAspektuSHodnotou(e, ak)
+      .filter(f => !(aspectSel && aspectSel[f.key] === false)); // konkrétní atribut odznačen
     if (filled.length > 0) {
       model.attributesByAspect.push({
         aspect: aspectLabel(ak),
@@ -34705,8 +34715,10 @@ function buildEntitySheetData(entities, selectedColumns) {
       const colHeader = aLabel + ' / ' + f.label;
       addCol(colHeader, e => {
         if (!(e.aspects || []).includes(aspectKey)) return null;
-        const v = e.attributes && e.attributes[f.key];
-        if (v === undefined || v === '' || v === null) return null;
+        // Složený atribut se neukládá, vyhodnotí se ze vzorce (jinak by sloupec byl vždy prázdný).
+        const v = hodnotaPoleProExport(e, f);
+        if (v === '') return null;
+        if (jeSlozenePole(f)) return String(v);
         return formatAttrValueForXlsx(f, v);
       }, fieldXlsxType(f));
     });
