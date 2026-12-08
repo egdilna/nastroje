@@ -64,3 +64,7 @@ Tlačítko Smazat položku nemaže, ale archivuje (`archived: true`); v DKM zůs
 ## Wiki odkazy
 
 `[[Název]]` v Markdownu (poznámky, obsah) se vykreslí jako odkaz do DKM na entitu téhož názvu (`odkazDkm()+'#entity/<id>'`, nová karta); shoda názvu bez ohledu na velikost písmen, archivované se nepočítají. Bez shody zůstane prostý text.
+
+## Související
+
+Úkol, poznámka i seznam mají atribut Související (`a_doma_*_souvisi`, vazba multi na cokoli). V aplikaci se needituje; v detailu je seznam odkazů, které otevřou DKM na dané entitě (`souvisejiciHtml`).
