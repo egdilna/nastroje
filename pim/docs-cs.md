@@ -1518,6 +1518,8 @@ Na **GitLab** to dělají atributy `glpath` (tělo entity, tlačítko **☁ Ulo�
 
 Token se bere podle serveru ze sekce **GitLab tokeny** a **nezáleží na tom, kde leží samotná báze** — báze může být na GitHubu a tělo entity se přitom ukládá na GitLab (i na jiný server, než kde je báze). Existující soubor se přepíše, chybějící vznikne.
 
+**Export do repozitáře — `ghexportpath`, `glexportpath`.** Cesta má stejný tvar jako u `ghpath` / `glpath`, ale neuloží se tam holé tělo, nýbrž **export entity v Markdownu** — přesně ten soubor, který by stáhlo **📥 Stáhnout MD**, včetně toho, co jste v dialogu zaškrtli (atributy, vazby, komentáře…), a s wiki odkazy převedenými na tučný název. V okně **🖨 Export / tisk** se pak objeví tlačítko **☁ Uložit MD na GitHub**, resp. **☁ Uložit MD na GitLab** (u entity s oběma atributy obě). Existující soubor se přepíše, chybějící vznikne.
+
 Atributy jsou nezávislé: entita může mít kterýkoli z nich i všechny najednou — každým tlačítkem se uloží jiný soubor na jiné místo.
 
 ### Wiki odkazy v exportu: tučný název, aspekty kurzívou
