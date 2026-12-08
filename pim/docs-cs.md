@@ -1222,8 +1222,14 @@ a komentáře. Jednořádkové texty, URL, e-maily a vlastní atributy ne — ma
 v nich stejně nefunguje, takže by tam wiki odkaz nebyl k ničemu.
 
 **Hledá se přesný název.** Čeština skloňuje, takže „mluvil jsem s *Janem
-Škaroupkou*" se nenajde, zatímco „mluvil jsem s *Jan Škaroupka*" ano. Taky se
-přeskakuje text, který už uvnitř wiki odkazu, transkluze, placeholderu nebo URL je.
+Škaroupkou*" se nenajde, zatímco „mluvil jsem s *Jan Škaroupka*" ano.
+
+**Uvnitř zápisů se nic nenabízí** — název ve wiki odkazu `[[…]]`, ve stavovém
+chipu `{{status:…}}`, v includu `{{include:…}}`, v databázi `{{database:…}}`
+(i v jejích parametrech), v placeholderu `((…))`, v inline výběru `(!…!)`,
+v kódu (`` `…` `` i bloky ``` a ~~~), v markdownovém odkazu `[text](adresa)`,
+v adrese URL ani v HTML značce. Odkaz se vloží přesně na místo, které dialog
+ukázal, ne na první výskyt jména v textu.
 
 **Natrvalo ignorovaná jména** se ukládají do prohlížeče pod klíčem
 `pim_detect_ignored_v1` (nejsou součástí databáze). Když jste něco omylem dali

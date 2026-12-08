@@ -16159,26 +16159,16 @@ function detectAndOfferNamedEntities(entity, onDone, opts) {
   fields.forEach(field => {
     const txt = field.getText();
     if (!txt) return;
+    const chranene = useckyBezDetekceJmen(txt);
     candidates.forEach(c => {
       if (ignored.has(c.title.toLowerCase())) return;
       const escapedTitle = c.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp('(?<![\\[\\w-])' + escapedTitle + '(?![\\w\\]\\-])', 'gi');
       let m;
       while ((m = re.exec(txt)) !== null) {
-        const before = txt.slice(Math.max(0, m.index - 30), m.index);
-        const after = txt.slice(m.index + m[0].length, Math.min(txt.length, m.index + m[0].length + 30));
-        // Uvnitř wiki linku [[...]]
-        if (before.includes('[[') && !before.includes(']]')) continue;
-        // Uvnitř transkluze nebo status chip {{...}}
-        if (before.includes('{{') && !before.includes('}}')) continue;
-        // Uvnitř placeholderu atributu ((...))
-        if (before.includes('((') && !before.includes('))')) continue;
-        // Bezprostředně obklopené složenými/dvojitými závorkami (placeholder, který si někdo napsal naopak)
-        if (before.endsWith('((') && after.startsWith('))')) continue;
-        if (before.endsWith('[[') && after.startsWith(']]')) continue;
-        if (before.endsWith('{{') && after.startsWith('}}')) continue;
-        // URL
-        if (/https?:\/\/\S*$/.test(before)) continue;
+        // Uvnitř syntaxe ({{status:…}}, {{include:…}}, [[…]], ((…)), kód, odkaz, URL…)
+        // se nenabízí nic — z {{status:X}} by jinak vzniklo {{status:[[X]]}}.
+        if (vChranenemUseku(chranene, m.index, m.index + m[0].length)) continue;
         const overlap = matches.find(x => x.field === field && ((m.index >= x.start && m.index < x.end) || (m.index + m[0].length > x.start && m.index + m[0].length <= x.end)));
         if (overlap) continue;
         matches.push({ field, title: c.title, start: m.index, end: m.index + m[0].length, entity: c.entity, matchText: m[0] });
@@ -16199,10 +16189,19 @@ function detectAndOfferNamedEntities(entity, onDone, opts) {
   function next() {
     if (i >= matches.length) { onDone(); return; }
     const m = matches[i];
-    // Mohl být v mezičase nahrazen předchozím (pozice se posunula)
+    // Výskyt se ověřuje na své pozici, ne hledáním prvního výskytu v textu —
+    // první výskyt může ležet uvnitř {{status:…}} nebo jiné syntaxe.
     const curText = m.field.getText();
-    const idx = findNthOccurrence(curText, m.matchText, 0);
-    if (idx < 0) { i++; next(); return; }
+    if (curText.slice(m.start, m.end).toLowerCase() !== m.matchText.toLowerCase()
+      || vChranenemUseku(useckyBezDetekceJmen(curText), m.start, m.end)) { i++; next(); return; }
+    const skip = state._sessionSkippedNames;
+    if (skip && skip.has(m.title.toLowerCase())) { i++; next(); return; }
+    // Po nahrazení se posunou pozice dalších výskytů v témže poli.
+    m.posun = (delta) => {
+      matches.forEach(x => {
+        if (x !== m && x.field === m.field && x.start >= m.end) { x.start += delta; x.end += delta; }
+      });
+    };
     showDetectDialog(entity, m, () => { i++; next(); });
   }
   next();
@@ -16242,6 +16241,42 @@ function ukonciEditaciEntity(opts) {
   detectAndOfferNamedEntities(e, dokonci);
 }
 
+// Úseky textu, ve kterých detekce jmen nesmí nabízet wiki odkaz: obsah by se
+// rozbil (z {{status:X}} by bylo {{status:[[X]]}}). Vrací pole [začátek, konec).
+// Pokrývá: bloky a inline kód, [[…]], {{…}} (status, include, database, …),
+// ((…)) placeholdery, (!…!) inline výběr, markdownové odkazy a obrázky,
+// holé URL a HTML značky.
+function useckyBezDetekceJmen(text) {
+  const out = [];
+  if (!text) return out;
+  const pridej = (re) => {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0].length === 0) { re.lastIndex++; continue; }
+      out.push([m.index, m.index + m[0].length]);
+    }
+  };
+  // Ohraničené bloky kódu (``` i ~~~, včetně ~~~private); neuzavřený blok běží do konce.
+  pridej(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm);
+  pridej(/`[^`\n]+`/g);
+  pridej(/\[\[[\s\S]*?\]\]/g);
+  pridej(/\{\{[\s\S]*?\}\}/g);
+  pridej(/\(\([^\n]*?\)\)/g);
+  pridej(/\(![^\n]*?!\)/g);
+  pridej(/!?\[[^\]\n]*\]\([^)\n]*\)/g);
+  pridej(/\b(?:https?|ftp|mailto|file):[^\s<>)\]]+/gi);
+  pridej(/\bwww\.[^\s<>)\]]+/gi);
+  pridej(/<\/?[a-zA-Z][^>\n]*>/g);
+  return out;
+}
+function vChranenemUseku(useky, zacatek, konec) {
+  for (const [a, b] of useky) {
+    if (zacatek < b && konec > a) return true;
+  }
+  return false;
+}
+
 function findNthOccurrence(text, needle, startFrom) {
   // case-insensitive
   if (!text || !needle) return -1;
@@ -16278,9 +16313,13 @@ function showDetectDialog(entity, match, onContinue) {
   d.querySelector('#det-yes').onclick = () => {
     // Nahradit jen tento výskyt v daném poli
     const cur = match.field.getText();
-    const idx = findNthOccurrence(cur, match.matchText, 0);
+    const idx = (typeof match.start === 'number'
+      && cur.slice(match.start, match.end).toLowerCase() === match.matchText.toLowerCase())
+      ? match.start : -1;
     if (idx >= 0) {
-      match.field.setText(cur.slice(0, idx) + '[[' + match.entity.title + ']]' + cur.slice(idx + match.matchText.length));
+      const odkaz = '[[' + match.entity.title + ']]';
+      match.field.setText(cur.slice(0, idx) + odkaz + cur.slice(idx + match.matchText.length));
+      if (typeof match.posun === 'function') match.posun(odkaz.length - match.matchText.length);
       entity.updated_at = nowIso();
     }
     d.close(); d.remove();
