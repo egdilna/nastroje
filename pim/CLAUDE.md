@@ -603,6 +603,15 @@ a `glexportpath`: v dialogu Export / tisk přidají tlačítka **☁ Uložit MD 
 i s volbami z dialogu, přes společnou `pushToGhPath`. Druhou kopii skládání exportu nepiš.
 Jen v aplikaci. Hlídá to `pim/testy/export-do-repozitare.mjs`.
 
+## Složené atributy v exportu: jedno pravidlo „má hodnotu"
+
+Složený atribut (`composed`, `composed_md`) se neukládá, vyhodnocuje se ze vzorce.
+Kdo zjišťuje „má pole hodnotu", nesmí koukat jen do `e.attributes` — jinak aspekt se samými
+složenými atributy vypadá prázdný (dialog Export / tisk ho kvůli tomu nenabízel a XLSX
+dával prázdné sloupce). Pro export je jedno místo: `poleAspektuSHodnotou(e, ak)`
+a `hodnotaPoleProExport(e, f)`; bere je dialog, `buildEntityExportModel` i XLSX
+(`buildEntitySheetData`). Hlídá to `pim/testy/export-slozene-atributy.mjs`.
+
 ## Hlášení o průběhu se nepředčítá
 
 `toast()` zapisuje i do `#status-region`, což je `role="status" aria-live="polite"` —
