@@ -645,6 +645,14 @@ takže detekci schválně nespouštějí.
 
 Hlídá to `pim/testy/detekce-pri-odchodu.mjs`.
 
+**Kam detekce nesmí:** `useckyBezDetekceJmen(text)` vrací úseky, kde se jméno nenabízí
+(`[[…]]`, `{{…}}` celé i s parametry, `((…))`, `(!…!)`, kód, `[text](url)`, URL, HTML).
+Dřív se to hádalo z 30 znaků před nálezem a stačilo cizí `}}` v okně, aby
+`{{status:X}}` dopadlo jako `{{status:[[X]]}}`. A **nahrazuje se na pozici nálezu**
+(`match.start`, po nahrazení se pozice dalších nálezů v poli posunou přes `match.posun`),
+ne prvním výskytem jména v textu — ten často leží právě uvnitř chipu.
+Hlídá to `pim/testy/detekce-v-syntaxi.mjs`.
+
 ## Nabídka tagů při zakládání entity
 
 `tagyNabidkaHtml(e, trida, jakoDetails)` + `napojTagyNabidku(root, trida)` +

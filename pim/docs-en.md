@@ -1241,8 +1241,13 @@ comments. Single-line text, URL, e-mail and custom attributes are not — Markdo
 not work in them anyway, so a wiki link there would be useless.
 
 **The exact name is matched.** Czech declines nouns, so "mluvil jsem s *Janem
-Škaroupkou*" is not found while "mluvil jsem s *Jan Škaroupka*" is. Text that is
-already inside a wiki link, a transclusion, a placeholder or a URL is skipped.
+Škaroupkou*" is not found while "mluvil jsem s *Jan Škaroupka*" is.
+
+**Nothing is offered inside markup** — a name in a wiki link `[[…]]`, a status chip
+`{{status:…}}`, an include `{{include:…}}`, a database `{{database:…}}` (including its
+parameters), a placeholder `((…))`, an inline choice `(!…!)`, code (`` `…` `` and ```
+or ~~~ blocks), a Markdown link `[text](address)`, a URL or an HTML tag. The link is
+inserted exactly where the dialog showed, not at the first occurrence of the name.
 
 **Permanently ignored names** are stored in the browser under the
 `pim_detect_ignored_v1` key (they are not part of the database). If you hit
