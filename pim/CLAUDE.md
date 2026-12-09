@@ -1461,6 +1461,14 @@ Nová obrazovka = nový `VIEW:` blok + zapojení do routeru (`ROUTING`, `RENDER 
 `WORDS_PER_PAGE = 350` / `CHARS_PER_PAGE = 2400` u odhadu rozsahu. Jsou to výkonové
 a čitelnostní pojistky — neruš je, případně zpřístupni v nastavení.
 
+## Vzhled (Design systém gov.cz)
+Styly aplikace (první blok `<style>`) používají barvy z palety Design systému gov.cz 4.7.3 —
+barevné odstíny se přemapovaly na nejbližší barvu palety (šedé zůstaly), hlavní modrá je
+`rgb(0,70,155)`, fokus `rgb(0,123,255)` (v tmavém `rgb(108,174,244)`). Písmo Roboto se načítá
+z jsDelivr, offline zůstane `system-ui`. Nové barvy ber z palety design systému.
+Automatický motiv v tmavém systému přidává `theme-dark` (`applyTheme`), tmavé styly stačí psát pod tuhle třídu.
+Šablona offline prohlížeče má vlastní styly a změnou neprošla — je to výstup pro někoho jiného.
+
 ## Konvence
 - Vše česky, texty natvrdo (nemá i18n vrstvu jako DKM).
 - `escapeHtml(s)` všude, kde jde uživatelský text do HTML; renderuje se hodně přes řetězce.
