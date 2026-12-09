@@ -42,6 +42,15 @@ Obě metadatová XML a osvědčení byly ověřeny proti XSD z repozitáře `dat
   - text, datum a kód číselníku jako řetězec;
   - vícenásobný výběr jako kódy spojené středníkem, testuje se přes `contains()`.
 
+## Vzhled (Design systém gov.cz)
+
+- Vzhled vychází z Design systému gov.cz 4.7.3. Tokeny (`@gov-design-system-ce/styles`, `lib/tokens.css`) jsou vložené v `<style id="gov-tokeny">`, písmo Roboto se načítá z jsDelivr (`@gov-design-system-ce/fonts`). Webové komponenty `gov-*` se nepoužívají – jen nativní prvky stylované tokeny, aby zůstala obsluha událostí a přístupnost. Při aktualizaci verze vyměň obsah `gov-tokeny` a verzi v odkazu na font.
+- Barvy, rozestupy, zaoblení a velikosti písma piš jen přes tokeny (`--text-*`, `--background-*`, `--border-*`, `--spacing-*`, `--corner-radius-*`, `--font-size-*`). Tmavý režim řeší tokeny samy přes `prefers-color-scheme`.
+- Logo gov.cz ani státní znak se nepoužívají – nejde o službu státu. Trvalý banner „mock“ nepřidávej, na to je úvodní dialog O aplikaci.
+- **Formuláře:** povinné pole má hvězdičku `značkaPovinné()` (aria-hidden, povinnost nese `required`/`aria-required`, jinak skrytý text). V Portálu občana a v profilu se nepovinná pole označují „(nepovinné)“ (`značitNepovinné`). Nápověda je pod polem. Vysvětlivku hvězdičky doplní `doplnitVysvětlivku()` nad první pole.
+- **Chyby u polí:** každá položka souhrnu chyb (`.ramecek.chybovy a[data-fokus]`) se po vykreslení ukáže i pod polem (`vyznačitChybyPolí`, `aria-invalid`, hláška v `aria-describedby`). Ve vyplňování se pole kontroluje průběžně po opuštění (`kontrolaPole`, `průběžněZkontrolovat`).
+- **Průvodce OVM:** na krok se nejde, dokud předchozí kroky mají chyby z `kontrolaFormuláře`; adresa se přepíše na první nedokončený krok a ukáže se souhrn chyb.
+
 ## Konvence
 
 - **Přístupnost:** seznamy jsou odkazy (`aria-current`). Struktura je ve vnořených `ol`, ne treeview. Žádný drag & drop, jen tlačítka pro posun. Žádné `position: sticky/fixed`. Chyby aplikace se vypisují do sekce Hlášení aplikace, ne do konzole.
