@@ -70,12 +70,16 @@ popředí na akcentní ploše má vlastní token `--acf` (kvůli `.btn-pri`).
 
 Motiv stanoví krátký skript v `<head>` **dřív, než se cokoliv vykreslí** — bez něj by
 probliklo výchozí téma. Ten skript je jediné místo, kde se čte `dkm-theme` mimo `setTheme`.
-Bez uložené volby se poprvé řídí `prefers-color-scheme`.
+Bez uložené volby je výchozí **Gov.cz** — podle `prefers-color-scheme` světlý (`gov`) nebo tmavý (`govdark`).
 
 Motivy **Gov.cz světlý** (`gov`) a **Gov.cz tmavý** (`govdark`) přebírají hodnoty tokenů Design systému
 gov.cz 4.7.3 (barvy, zaoblení 8 px, písmo Roboto, tlačítka vysoká 40 px s modrým obrysem, tělo 16 px).
 Společné úpravy mají selektor `:root[data-theme^="gov"]`. Roboto se stahuje z jsDelivr **až při volbě
 motivu** (`načístPísmoGov` ve skriptu v `<head>`, volá ho i `setTheme`); offline zůstane záložní písmo.
+
+Povinný atribut má v editoru i detailu hvězdičku `znackaPovinne()` (aria-hidden); povinnost čtečce oznámí
+`aria-required` pole, u skupin text "(povinné)" ve jménu. Nad první sekcí s povinným polem je vysvětlivka (`req-legend`).
+Povinnost dál nic neblokuje — jen se ukazuje.
 
 Motiv se týká aplikace; tisk, DOCX/PDF a statický prohlížeč mají vlastní světlé styly —
 tak to má zůstat, jsou to výstupy pro někoho jiného.
