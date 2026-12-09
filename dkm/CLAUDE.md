@@ -76,6 +76,8 @@ Motivy **Gov.cz světlý** (`gov`) a **Gov.cz tmavý** (`govdark`) přebírají 
 gov.cz 4.7.3 (barvy, zaoblení 8 px, písmo Roboto, tlačítka vysoká 40 px s modrým obrysem, tělo 16 px).
 Společné úpravy mají selektor `:root[data-theme^="gov"]`. Roboto se stahuje z jsDelivr **až při volbě
 motivu** (`načístPísmoGov` ve skriptu v `<head>`, volá ho i `setTheme`); offline zůstane záložní písmo.
+Při startu se odkaz na písmo zapisuje přes `document.write`, aby blokoval první vykreslení jako statický `<link>`;
+připojený přes `appendChild` způsobil, že NVDA v Chrome hlásilo Segoe UI místo Roboto.
 
 Povinný atribut má v editoru i detailu hvězdičku `znackaPovinne()` (aria-hidden); povinnost čtečce oznámí
 `aria-required` pole, u skupin text "(povinné)" ve jménu. Nad první sekcí s povinným polem je vysvětlivka (`req-legend`).
