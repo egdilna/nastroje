@@ -20,6 +20,12 @@ index.html       kopie prohlizec.html
 …/obrázky        nahrané obrázky — výchozí složka folders.media
 ```
 
+## Vzhled (Design systém gov.cz)
+
+- **Editor** (`index.html`) má barvy z tokenů Design systému gov.cz 4.7.3 (světlé i tmavé podle `prefers-color-scheme`), písmo Roboto, tělo 16 px, tlačítka s modrým obrysem, fokus `--focus`.
+- **Prohlížeč** má palety `gov` (světlá) a `govdark` (tmavá) podle téhož design systému, včetně písma Roboto. Ostatní palety md2web zůstávají. Nový web v editoru dostane `color: "gov"`.
+- Roboto: oba soubory mají blok `<style id="pismo-roboto">` s `@font-face` (řezy 400, 500, 700 a kurzíva 400, latinka a rozšířená latinka) s odkazy na jsDelivr (`@gov-design-system-ce/fonts@4.7.3`). Deklarace je ve stránce vždycky, soubor se stáhne, jen když ho stránka opravdu použije. Odkaz nepřidávej skriptem až za běhu — Chrome by pak odečítači hlásil záložní písmo.
+
 ### wiki.json
 
 Klíče sdílené s md2web (`website.json`) mají stejný význam: `title`, `tagline`, `language`, `color` (název palety md2web), `copyright {name,url,year}`, `menu_links`, `footer_links`.
