@@ -23,6 +23,10 @@ const TELA = {
   bezNadpisu: 'KANAREK-BEZ-NADPISU, jen odstavec.',
   sKodem: '## Nadpis v části\n\n```\n# tohle je komentář v kódu\n## a tohle taky\n```\n\n### Hlubší',
   vnorujici: '## Vnořující nahoře\n\nKANAREK-VNORUJICI\n\n{{include:Část normální}}',
+  nahore: '{{include:Část normální}}\n\n# Vnořující B\n\nText B.',
+  bezNadpisuSIncludem: 'Jen text, žádný nadpis.\n\n{{include:Část normální}}',
+  stupen2: '# Stupeň B\n\n{{include:Stupeň C}}',
+  stupen3: '{{include:Část normální}}\n\n# Stupeň C',
   sestka: '# Jedna\n\n## Dvě\n\n### Tři\n\n#### Čtyři\n\n##### Pět\n\n###### Šest'
 };
 
@@ -33,6 +37,10 @@ await stranka.evaluate((t) => {
     newEntity({ id: 'bezn', title: 'Část bez nadpisů', aspects: ['Note'], body: t.bezNadpisu }),
     newEntity({ id: 'skodem', title: 'Část s kódem', aspects: ['Note'], body: t.sKodem }),
     newEntity({ id: 'vnorujici', title: 'Vnořující', aspects: ['Note'], body: t.vnorujici }),
+    newEntity({ id: 'nahore', title: 'Include nahoře', aspects: ['Note'], body: t.nahore }),
+    newEntity({ id: 'bezninc', title: 'Bez nadpisu s includem', aspects: ['Note'], body: t.bezNadpisuSIncludem }),
+    newEntity({ id: 'stupen2', title: 'Stupeň B', aspects: ['Note'], body: t.stupen2 }),
+    newEntity({ id: 'stupen3', title: 'Stupeň C', aspects: ['Note'], body: t.stupen3 }),
     newEntity({ id: 'sestka', title: 'Část šestka', aspects: ['Note'], body: t.sestka }),
     newEntity({ id: 'kanarek', title: 'KANÁREK mimo hru', aspects: ['Note'], body: 'KANAREK-MIMO' })
   ];
@@ -114,6 +122,20 @@ await obeCesty(s, '# Hlavní\n\n## Kapitola\n\n{{include:Vnořující}}',
   ['1:Hlavní', '2:Kapitola', '3:Vnořující nahoře', '4:Nejvyšší v části', '5:Nižší v části'],
   'include v includu pokračuje o úroveň hlouběji');
 
+nadpis('Include nad prvním nadpisem vložené entity dědí základ z místa vložení');
+await obeCesty(s, '## A\n\n{{include:Include nahoře}}',
+  ['2:A', '3:Nejvyšší v části', '4:Nižší v části', '3:Vnořující B'],
+  'vnořený include nad nadpisem B nespadne na vlastní úrovně (A2 → C3, ne C1)');
+await obeCesty(s, '## A\n\n{{include:Bez nadpisu s includem}}',
+  ['2:A', '3:Nejvyšší v části', '4:Nižší v části'],
+  'vložená entita bez nadpisů předá základ dál beze změny');
+await obeCesty(s, '## A\n\n{{include:Stupeň B}}',
+  ['2:A', '3:Stupeň B', '4:Nejvyšší v části', '5:Nižší v části', '4:Stupeň C'],
+  'třetí stupeň vnoření: include nahoře v C pod B pod A');
+await obeCesty(s, '{{include:Include nahoře}}',
+  ['1:Nejvyšší v části', '2:Nižší v části', '1:Vnořující B'],
+  'bez nadpisu nad vnějším includem se neposouvá nic ani uvnitř');
+
 nadpis('Zaražení na šestce — hlubší nadpis HTML nemá');
 await obeCesty(s, '# H\n\n## K\n\n### P\n\n{{include:Část šestka}}',
   ['1:H', '2:K', '3:P', '4:Jedna', '5:Dvě', '6:Tři', '6:Čtyři', '6:Pět', '6:Šest'],
@@ -155,6 +177,8 @@ ok(s, telaPo.skodem === TELA.sKodem && telaPo.vnorujici === TELA.vnorujici,
   'včetně té s blokem kódu a té vnořující');
 ok(s, telaPo.bezn === TELA.bezNadpisu && telaPo.sestka === TELA.sestka,
   'i zbytku vkládaných entit');
+ok(s, telaPo.nahore === TELA.nahore && telaPo.stupen2 === TELA.stupen2 && telaPo.stupen3 === TELA.stupen3 && telaPo.bezninc === TELA.bezNadpisuSIncludem,
+  'i entit s includem nad prvním nadpisem');
 ok(s, telaPo.kanarek === 'KANAREK-MIMO', 'entita mimo hru zůstala nedotčená');
 
 nadpis('Pomocné funkce samy o sobě');

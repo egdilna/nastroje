@@ -5188,7 +5188,8 @@ function resolveInclude(ref, alias, ctx) {
     const unl = getUnlockedSecured(target.id);
     const plain = (unl && typeof unl.body === 'string') ? unl.body : '';
     const newCtxS = { depth: ctx.depth + 1, includeStack: new Set(ctx.includeStack), hideTransclusionMeta: ctx.hideTransclusionMeta, entity: target,
-      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, plain) };
+      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, plain),
+      _posledniUroven: zakladNadpisu ? zakladNadpisu - 1 : 0 };
     newCtxS.includeStack.add(target.id);
     const innerS = renderMarkdown(plain, { ctx: newCtxS });
     if (ctx.hideTransclusionMeta) return innerS;
@@ -5216,8 +5217,13 @@ function resolveInclude(ref, alias, ctx) {
       inner = renderMarkdown('![' + name + '](' + url + ')', { ctx: { depth: ctx.depth + 1, includeStack: new Set(ctx.includeStack), hideTransclusionMeta: ctx.hideTransclusionMeta } });
     }
   } else {
+    // `_posledniUroven` se do vloženého textu **předá** jako úroveň místa vložení:
+    // include, který ve vložené entitě stojí nad jejím prvním nadpisem, tak dostane
+    // základ z místa, kam se celá entita vkládá, a ne nulu („neposouvat"). Bez toho
+    // spadl třetí stupeň vnoření zpátky na vlastní úrovně (A2 → B3 → C1).
     const newCtx = { depth: ctx.depth + 1, includeStack: new Set(ctx.includeStack), hideTransclusionMeta: ctx.hideTransclusionMeta, entity: target,
-      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, target.body || '') };
+      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, target.body || ''),
+      _posledniUroven: zakladNadpisu ? zakladNadpisu - 1 : 0 };
     newCtx.includeStack.add(target.id);
     inner = renderMarkdown(target.body || '', { ctx: newCtx });
   }
@@ -31944,7 +31950,10 @@ function expandMarkdownIncludes(text, opts) {
       return '(!' + chosen + '!)';
     });
   }
-  function expand(src, depth, stack, currentEntity) {
+  // `zdedenyZaklad` je základ pro include, nad kterým v `src` žádný nadpis není —
+  // vyjádřený v **neposunutých** úrovních `src`. Na nejvyšší úrovni je 0 (neposouvat),
+  // ve vloženém textu odpovídá místu, kam se celý vkládá (stejně jako při renderu).
+  function expand(src, depth, stack, currentEntity, zdedenyZaklad) {
     if (!src) return '';
     if (depth > maxDepth) return src + '\n\n*[Příliš hluboké vnoření include]*';
     // Nejprve nahradit placeholdery ((...)) v textu hodnotami z aktuální entity
@@ -32023,13 +32032,17 @@ function expandMarkdownIncludes(text, opts) {
         const newStack = new Set(stack);
         newStack.add(target.id);
         const telo = target.body || '';
-        inner = expand(telo, depth + 1, newStack, target);
+        const zaklad = zakladUrovneProMisto(cely, pozice) || zdedenyZaklad || 0;
+        const posun = posunNadpisuProInclude(zaklad, telo);
+        // Základ pro includy v těle cíle, nad kterými tam žádný nadpis není: po posunu
+        // `posun` musí vyjít na `zaklad`, v neposunutých úrovních těla je to tedy
+        // `zaklad - posun` (= nejvyšší nadpis těla; bez nadpisů rovnou `zaklad`).
+        inner = expand(telo, depth + 1, newStack, target, zaklad ? zaklad - posun : 0);
         // Srovnat úrovně nadpisů stejně jako na obrazovce. Základ dá nejbližší nadpis
         // nad tímhle includem (`pozice` v už rozbalovaném textu), posun se počítá
         // z **vlastního těla cíle**, ne z rozbaleného výsledku: nadpisy, které do něj
         // přinesl vnořený include, jsou vůči svému místu srovnané už teď a posunou se
         // s ním. Díky tomu se vnoření skládá a vyjde stejně jako při renderu.
-        const posun = posunNadpisuProInclude(zakladUrovneProMisto(cely, pozice), telo);
         if (posun) inner = posunNadpisuVTextu(inner, posun);
       }
       const header = markIncluded ? '↪ *Z entity [[' + getDisplayTitle(target) + ']]*\n\n' : '';
@@ -37632,7 +37645,8 @@ function resolveInclude(ref, alias, ctx) {
   } else {
     const zakladNadpisu = (ctx && ctx._posledniUroven) ? ctx._posledniUroven + 1 : 0;
     const newCtx = { depth: ctx.depth + 1, includeStack: new Set(ctx.includeStack), hideTransclusionMeta: ctx.hideTransclusionMeta,
-      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, target.body || '') };
+      posunNadpisu: posunNadpisuProInclude(zakladNadpisu, target.body || ''),
+      _posledniUroven: zakladNadpisu ? zakladNadpisu - 1 : 0 };
     newCtx.includeStack.add(target.id);
     inner = renderMarkdown(target.body || '', { ctx: newCtx });
   }
