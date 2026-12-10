@@ -717,7 +717,9 @@ export function sestavSchema(K) {
           exportTags: { type: 'array', items: ref('tag') },
           options: {
             type: 'object', properties: {
-              sKomentari: { type: 'boolean' }, sSledovanimCasu: { type: 'boolean' }, sOstatnimiTagy: { type: 'boolean' }
+              sKomentari: { type: 'boolean' }, sSledovanimCasu: { type: 'boolean' }, sOstatnimiTagy: { type: 'boolean' },
+              shoda: { enum: ['all', 'any'], description: 'Export podle tagů: musí mít všechny (all), nebo stačí kterýkoli (any).' },
+              tagy: { type: 'array', items: ref('tag'), description: 'Tagy ponechané v exportu (výběr „Tagy v exportu"); ostatní se z entit odebraly.' }
             }
           },
           db: {

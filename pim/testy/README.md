@@ -30,6 +30,7 @@ upravte v `lib.mjs`.
 | `datova-integrita.mjs` | Hromadné akce, koš, export/import a editory tabulky a seznamu přepíšou víc, než měly. |
 | `editor-sekce.mjs` | Návrat z celoobrazovkových nástrojů do editoru sekce. |
 | `paleta.mjs` | Paleta příkazů: otevírání, hledání, kontextové příkazy, limit vykreslení. |
+| `paleta-export.mjs` | Export a import z palety: v prázdné paletě, export jen otevřené entity a jen vyfiltrovaných entit seznamu (i filtry jen z formuláře a rychlé hledání v pohledu), HTML prohlížeč z části entit a výběr tagů. |
 | `paleta-tagy.mjs` | Tagy v paletě: pořadí ve výsledcích, počty entit a přechod na tag. |
 | `kanban.mjs` | Prázdné sloupce kanbanu a jejich výška. |
 | `limit-vse.mjs`, `limit-pohledu.mjs` | Strop na počet vykreslených řádků seznamu. |
@@ -72,7 +73,7 @@ upravte v `lib.mjs`.
 | `ukol-panel.mjs` | Panel úkolu v detailu: stav a termín nad atributy (ne mezi tlačítky), přeplánování slovy, termín i prázdný. |
 | `ukoly-termin.mjs` | Tlačítko ⏰ Termín v Úkolech: společný dialog, zadání slovy, mazání termínu. |
 | `staticky-prohlizec.mjs` | Vygenerovaný offline prohlížeč se načte a ukazuje totéž. |
-| `export-volby.mjs` | Volby JSON exportu / balíčku: bez komentářů, bez sledování času, u exportu podle tagů bez ostatních tagů; výchozí stav beze změny, do `db` se nesahá, ořezaný balíček jde naimportovat. |
+| `export-volby.mjs` | Volby JSON exportu / balíčku: bez komentářů, bez sledování času, výběr „Tagy v exportu" (i jen některé), shoda tagů všechny / aspoň jeden, souhrn počtu entit; výchozí stav beze změny, do `db` se nesahá, ořezaný balíček jde naimportovat. |
 | `import-definice.mjs` | Import balíčku převezme definice aspektů i u „Jen entity“ (přidá / doplní pole a volby / zapne vypnutý vestavěný), hodnoty nejsou vlastní atributy; nové ID přepisuje odkazy jen v importovaných entitách. |
 | `soubeh-editace.mjs` | Otevřený editor a cizí commit: text napsaný po sloučení přežije překreslení i Hotovo, cizí změna téže entity se v editoru ukáže, smazaná otevřená entita se vrátí, editor sekce uloží na správné místo. |
 | `gitlab.mjs` | GitLab jako úložiště báze i cíl `glpath`/`glpngpath` proti simulovanému GitLab API (Playwright `route`): rozklad cest, nastavení, nahrání, načtení, sloučení při cizím zápisu (`last_commit_id`), kontrola cizích commitů, raw pro velký soubor, přílohy, pojistka, `?id=` s tokenem i přes dialog, tokeny per server a že `ghpath` dál jde na GitHub. |

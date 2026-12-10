@@ -585,6 +585,7 @@ same path the attachments have in the GitHub repository.
 |---|---|---|
 | **Offline viewer with attachments** | Stáhnout statický prohlížeč → „Soubory příloh" | the viewer HTML, `attachments/…`, ČTI-MĚ |
 | **Transfer between PIMs** | Export dat → JSON → „I soubory příloh" | `pim-export.json`, `attachments/…`, ČTI-MĚ |
+| **Viewer from part of the entities** | Export dat → HTML prohlížeč → „I soubory příloh" | the viewer HTML, `attachments/…`, ČTI-MĚ |
 | **Full backup** | Nastavení → Data → Stáhnout ZIP | `pim.json`, `attachments/…`, README |
 
 **What goes into the JSON export and the transfer package.** For the JSON format the
@@ -594,10 +595,27 @@ Export dialog has two checkboxes, both on by default:
 - **Exportovat sledování času** (export time tracking) — off: time-tracking entries and the
   Time tracking aspect are removed; other aspects and attributes stay.
 
-When exporting **by tags**, **Exportovat i ostatní tagy** (export other tags too, on by
-default) appears. Turn it off and entities carry **only the ticked tags** — the others are
-stripped in the export and are left out of the package's tag list too. Useful when internal
-tags should not leave. The options only change the export; your data stays as it is.
+**Tags in the export** (*Tagy v exportu*). Below the scope the dialog lists **every tag the
+exported entities carry** (with entity counts), all ticked. An unticked tag is stripped from the
+exported entities and left out of the package's tag list — **the entities themselves stay in the
+export**. This way only some tags leave, e.g. without internal ones. The list is recomputed on
+every scope change and applies to JSON, the package with attachments and the HTML viewer.
+
+**Summary before exporting.** Above the tags the dialog says *Do exportu půjde N entit* (N
+entities will be exported), so an empty export shows up before anything is downloaded.
+
+**By tags: all, or at least one.** When exporting by tags you choose whether an entity must have
+**all ticked tags** (default) or **at least one of them**. With "all" and several tags ticked,
+often nothing matches — the summary tells you in advance. Excel, JSON and the HTML viewer now
+follow the same rule.
+
+**HTML viewer as an export format.** The third format in the Export dialog (*HTML prohlížeč*)
+builds the static viewer (a standalone read-only HTML) **from the selected entities only** — one
+entity, the current view, by tags or picked by hand. "Tags in the export", comments and
+"I soubory příloh" (then a ZIP is downloaded) apply. A viewer made from a single entity opens
+straight on it. Links outside the selection are dropped.
+
+The options only change the export; your data stays as it is.
 
 **Unpack the whole archive into one folder.** The viewer looks for the files next to
 itself; move the HTML elsewhere and leave `attachments/` behind and the attachments
@@ -1051,11 +1069,16 @@ A leading character narrows the search:
 - **Vytvořit (Create)** — new entity, from template, quick capture, quick task, scratchpad.
 - **Entita (Entity)** (only when one is open) — edit, rename, content, advanced editor,
   annotation mode, section editing, link, related entity, comment, export/print, outline,
-  AI over the content, timer, duplicate, Inbox, archive, delete.
+  AI over the content, timer, duplicate, Inbox, archive, delete,
+  **📤 Exportovat jen tuto entitu…** (export just this entity) and **🌐 HTML prohlížeč jen
+  z této entity…** (HTML viewer of just this entity) — the Export dialog with this entity preselected.
 - **Seznam (List)** (in the All view and saved views) — selection mode, save filter as a view,
-  number of rendered rows, sort by change time / creation time / title.
+  number of rendered rows, sort by change time / creation time / title,
+  **📤 Exportovat zobrazené entity (N)…** and **🌐 HTML prohlížeč ze zobrazených entit (N)…** —
+  only the entities currently matching the filter, including all advanced filters and the quick
+  search inside a saved view (all matches are exported, even those past the row limit).
 - **Nástroje (Tools)** — aspect diagnostics, orphan attributes, migrations, static viewer.
-- **Data a GitHub/GitLab** — **📤 Export dat…** (export data) and **📥 Import dat…** (import data) open the dialog directly, without going through the Data screen; plus the Data screen, save, load, merge, autosave.
+- **Data a GitHub/GitLab** — **📤 Export dat…** (export data) and **📥 Import dat…** (import data) open the dialog directly, without going through the Data screen (the empty palette offers them too); plus the Data screen, save, load, merge, autosave.
 - **Nastavení (Settings)** — theme, navigation style, open settings.
 - **Nápověda (Help)** — keyboard shortcuts.
 - **Tags** — jump to the entities of a tag: opens the **All** view filtered by it and clears the
