@@ -26,6 +26,9 @@ index.html       kopie prohlizec.html
 - **Prohlížeč** má palety `gov` (světlá) a `govdark` (tmavá) podle téhož design systému, včetně písma Roboto. Ostatní palety md2web zůstávají. Nový web v editoru dostane `color: "gov"`.
 - Roboto: oba soubory mají blok `<style id="pismo-roboto">` s `@font-face` (řezy 400, 500, 700 a kurzíva 400, latinka a rozšířená latinka) s odkazy na jsDelivr (`@gov-design-system-ce/fonts@4.7.3`). Deklarace je ve stránce vždycky, soubor se stáhne, jen když ho stránka opravdu použije. Odkaz nepřidávej skriptem až za běhu — Chrome by pak odečítači hlásil záložní písmo.
 
+- **Celá šířka:** prohlížeč nemá `max-width` u `.wrap` ani u textu stránky (`.obsah`, perex, stránkování) — web vždy využívá celou šířku okna, okraje rostou jen mírně (`clamp`).
+- **Úzké okno v editoru (do 1000 px):** panel stromu má pevnou výšku (`height:45vh`, `min-height:14rem`). S `max-height` a `min-height:0` ho mřížka smrskla na 1 px a strom se kreslil přes editor. V režimu Prohlížet se `.kostra` neposouvá a náhled vyplní celou výšku.
+
 ### wiki.json
 
 Klíče sdílené s md2web (`website.json`) mají stejný význam: `title`, `tagline`, `language`, `color` (název palety md2web), `copyright {name,url,year}`, `menu_links`, `footer_links`.
