@@ -1500,6 +1500,8 @@ barevné odstíny se přemapovaly na nejbližší barvu palety (šedé zůstaly)
 z jsDelivr, offline zůstane `system-ui`. Nové barvy ber z palety design systému.
 Automatický motiv v tmavém systému přidává `theme-dark` (`applyTheme`), tmavé styly stačí psát pod tuhle třídu.
 Šablona offline prohlížeče má vlastní styly a změnou neprošla — je to výstup pro někoho jiného.
+`main` i patička (v aplikaci i v šabloně prohlížeče) nemají `max-width` — obsah vždy využívá celou šířku okna.
+Na úzkém okně (do 700 px) se `#main` posouvá vodorovně (široké tabulky) a bloky lišt nástrojů se zalamují.
 
 ## Konvence
 - Vše česky, texty natvrdo (nemá i18n vrstvu jako DKM).
