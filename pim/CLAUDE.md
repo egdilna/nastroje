@@ -1330,6 +1330,11 @@ sáhne na jednu, musí na druhou — jinak vypadá export jinak než obrazovka.
    by znamenalo sahat autorovi do kódu.
 4. **Bez nadpisu nad includem se neposouvá nic.** Není pod čím být podúrovní. Je to
    zároveň to, co nechává existující dokumenty s includem nad prvním nadpisem beze změny.
+   **To ale platí jen pro text, který sám není vložený.** Ve vložené entitě se základ
+   pro include nad jejím prvním nadpisem **dědí z místa, kam se celá vkládá**: render
+   předává `_posledniUroven` do nového ctx (`zakladNadpisu - 1`), Markdownová cesta
+   předává `expand()` parametr `zdedenyZaklad` v neposunutých úrovních těla
+   (`zaklad - posun`). Jinak třetí stupeň vnoření spadl na vlastní úrovně (A2 → B3 → C1).
 
 Zaráží se na 1 a 6 — hlubší nadpis HTML nemá, takže se přetečené úrovně slijí do šesté;
 mez formátu, ne chyba. **Do dat se nezapisuje nic**, je to čistě zobrazovací: hlídají to
@@ -1340,7 +1345,7 @@ Zobrazovací kód znamená **i šablonu prohlížeče** — ta má vlastní kopi
 funkcí (bez Markdownové cesty, kterou prohlížeč nemá). Ověřuje se na **vygenerovaném
 souboru**, ne v šabloně: sada `staticky-prohlizec.mjs` má na to vlastní entitu s includem.
 
-Hlídá to `pim/testy/includ-nadpisy.mjs` (35 kontrol, obě cesty proti témuž očekávání)
+Hlídá to `pim/testy/includ-nadpisy.mjs` (44 kontrol, obě cesty proti témuž očekávání)
 a `pim/testy/staticky-prohlizec.mjs`.
 
 ## České jazykové funkce
