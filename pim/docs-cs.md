@@ -577,6 +577,7 @@ cesta, jakou přílohy mají v repozitáři na GitHubu.
 |---|---|---|
 | **Offline prohlížeč s přílohami** | Stáhnout statický prohlížeč → „Soubory příloh" | HTML prohlížeče, `attachments/…`, ČTI-MĚ |
 | **Přenos entit mezi PIMy** | Export dat → JSON → „I soubory příloh" | `pim-export.json`, `attachments/…`, ČTI-MĚ |
+| **Prohlížeč jen z části entit** | Export dat → HTML prohlížeč → „I soubory příloh" | HTML prohlížeče, `attachments/…`, ČTI-MĚ |
 | **Záloha celé báze** | Nastavení → Data → Stáhnout ZIP | `pim.json`, `attachments/…`, README |
 
 **Co jde do JSON exportu a balíčku pro přenos.** V dialogu Export dat jsou u formátu JSON
@@ -586,10 +587,27 @@ dvě zaškrtávátka, obě výchozí zapnutá:
 - **Exportovat sledování času** — vypnuto: odeberou se záznamy sledování času
   i aspekt Sledování času; ostatní aspekty a atributy zůstanou.
 
-U exportu **podle tagů** přibude **Exportovat i ostatní tagy** (výchozí zapnuto). Když
-ho vypnete, entity si ponesou **jen zaškrtnuté tagy** — ostatní se z nich v exportu
-odeberou a nebudou ani v seznamu tagů balíčku. Hodí se, když interní tagy nemají odejít
-ven. Volby mění jen export; vaše data zůstávají beze změny.
+**Tagy v exportu.** Pod výběrem rozsahu dialog vypíše **všechny tagy, které entity
+v exportu nesou** (s počtem entit), všechny zaškrtnuté. Odškrtnutý tag se z exportovaných
+entit odebere a nebude ani v seznamu tagů balíčku — **entity samy v exportu zůstanou**.
+Takhle jde poslat ven jen některé tagy, třeba bez interních. Seznam se přepočítá při každé
+změně rozsahu. Platí pro JSON, balíček s přílohami i HTML prohlížeč.
+
+**Souhrn před exportem.** Nad tagy je věta *Do exportu půjde N entit* — prázdný export se
+tak pozná dřív, než se cokoli stáhne.
+
+**Podle tagů: všechny, nebo aspoň jeden.** U exportu podle tagů se volí, jestli entita musí
+mít **všechny zaškrtnuté tagy** (výchozí), nebo stačí **aspoň jeden z nich**. Při „všechny"
+a víc zaškrtnutých tagech často nevyhoví nic — souhrn to řekne předem. Excel, JSON
+i HTML prohlížeč se teď řídí stejným pravidlem.
+
+**HTML prohlížeč jako formát exportu.** Třetí formát v dialogu Export dat vyrobí
+statický prohlížeč (samostatné HTML jen pro čtení) **jen z vybraných entit** — z jedné,
+z aktuálního pohledu, podle tagů nebo ručně vybraných. Platí pro něj „Tagy v exportu",
+komentáře a „I soubory příloh" (pak se stáhne ZIP). Z jediné entity se prohlížeč otevře
+rovnou na ní. Vazby mimo výběr se z něj vypustí.
+
+Volby mění jen export; vaše data zůstávají beze změny.
 
 **Archiv rozbalte celý do jedné složky.** Prohlížeč hledá soubory vedle sebe;
 když se HTML přesune jinam a složka `attachments/` zůstane, přílohy přestanou jít
@@ -1034,11 +1052,16 @@ písmen nezáleží — `ukoly` najde *Úkoly*. Víc slov se chová jako AND (`z
 - **Vytvořit** — nová entita, ze šablony, rychlé zachycení, rychlý úkol, odkládací prostor.
 - **Entita** (jen když je otevřená) — úpravy, přejmenování, obsah, pokročilý editor,
   anotační režim, editace sekcí, vazba, související entita, komentář, export/tisk, osnova,
-  umělá inteligence nad obsahem, timer, duplikace, Inbox, archivace, smazání.
+  umělá inteligence nad obsahem, timer, duplikace, Inbox, archivace, smazání,
+  **📤 Exportovat jen tuto entitu…** a **🌐 HTML prohlížeč jen z této entity…** (dialog
+  Export dat s předvybranou touto entitou).
 - **Seznam** (v pohledu Vše a uložených pohledech) — režim výběru, uložení filtru jako pohled,
-  počet zobrazených řádků, řazení podle času změny / vzniku / názvu.
+  počet zobrazených řádků, řazení podle času změny / vzniku / názvu,
+  **📤 Exportovat zobrazené entity (N)…** a **🌐 HTML prohlížeč ze zobrazených entit (N)…** —
+  jen entity, které teď vyhovují filtru, včetně všech rozšířených filtrů a rychlého hledání
+  v uloženém pohledu (do exportu jdou všechny nalezené, i ty za limitem zobrazených řádků).
 - **Nástroje** — diagnostika aspektů, osiřelé atributy, migrace, statický prohlížeč.
-- **Data a GitHub/GitLab** — **📤 Export dat…** a **📥 Import dat…** (otevřou rovnou dialog, bez cesty přes obrazovku Data), obrazovka Data, uložit, načíst, sloučit, autosave.
+- **Data a GitHub/GitLab** — **📤 Export dat…** a **📥 Import dat…** (otevřou rovnou dialog, bez cesty přes obrazovku Data; nabízí je i prázdná paleta), obrazovka Data, uložit, načíst, sloučit, autosave.
 - **Nastavení** — motiv, styl navigace, otevřít nastavení.
 - **Nápověda** — klávesové zkratky.
 - **Tagy** — skok na entity daného tagu: otevře pohled **Vše** s filtrem na ten tag a ostatní

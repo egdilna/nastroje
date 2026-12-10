@@ -75,7 +75,18 @@ dřív „Data (import / export)" jen kvůli pořadí deklarace. Předpony
 tedy pořadí deklarace — labely začínají emoji, takže abecední řazení dává nesmysly.
 
 Export a import dat mají vlastní příkazy (`data-export` → `openExportDialog()`,
-`data-import` → `openImportDialog()`), vedle přechodu na obrazovku Data (`data-io`).
+`data-import` → `openImportDialog()`, oba `zakladni: true`, tedy i v prázdné paletě),
+vedle přechodu na obrazovku Data (`data-io`). Kontextové exporty:
+`ent-export-data` / `ent-export-html` (detail → `openExportDialog({ predvybrane: [id] })`,
+u HTML ještě `format: 'html'`) a `seznam-export` / `seznam-export-html` (Vše a uložený
+pohled → `openExportDialog({ rozsah: 'view' })`, s počtem entit v labelu).
+
+**„Aktuální pohled" = přesně to, co je na obrazovce.** Filtry pohledu Vše žijí v polích
+formuláře (`applyAllFilters` je closure v `renderAll`), takže mimo render nejdou znovu
+spočítat. Render proto odloží výsledek přes `zapamatujVysledekSeznamu(view, savedViewId,
+entity)` (Vše i uložený pohled vč. rychlého hledání `_viewFilter`) a
+`getCurrentScopeEntities()` ho pro `all` / `savedView` vrátí, pokud sedí pohled. Ukládají
+se **všechny nalezené** entity, ne jen řádky pod limitem zobrazení.
 
 Prázdná paleta schválně nevypisuje celý katalog, jen `zakladni: true` pohledy, kontextové
 akce a posledních `PALETA_NEDAVNYCH` změněných entit.
@@ -1253,15 +1264,31 @@ tři pravidla:
 Při strategii „přepsat" se mažou bloby příloh, na které po přepisu nikdo
 neukazuje — jinak by v IndexedDB zůstali sirotci.
 
-**Volby obsahu** (`openExportDialog`, jen formát JSON): `exp-with-comments`,
-`exp-with-timetracking` a u rozsahu `tags` `exp-other-tags` → `options.sKomentari`,
-`sSledovanimCasu`, `sOstatnimiTagy` v `buildJsonExport()`. Výchozí = zapnuto = export
-jako dřív (chybějící volba se bere jako `true`). Ořezává se **až kopie ze
-`sanitizeEntityForExport`**, do `db` se nesahá. Sledování času = pole `tt_*` + aspekt
-`TimeTracking` (jiná pole nemá). Bez ostatních tagů se ořeže `e.tags` i `db.tags`
-balíčku; se zapnutými obsahuje `db.tags` všechny použité tagy. Payload nese `options`.
-Počet „Vyhovuje N entit" počítá totéž pravidlo jako export (**všechny** zaškrtnuté tagy;
-dřív stačil jeden a číslo nesedělo). Hlídá to `pim/testy/export-volby.mjs` (kanárek na `db`).
+**Rozsah exportu má jeden resolver:** `entityProRozsahExportu(scope, options)` (full / view /
+tags se `shoda: 'all'|'any'` / selected s `includeRelated`). Bere ho `buildJsonExport`, Excel,
+HTML prohlížeč i živý souhrn v dialogu — dřív měl Excel u tagů „aspoň jeden" a JSON „všechny".
+Druhou kopii výběru entit nepiš.
+
+**Volby obsahu** (`openExportDialog`): `exp-with-comments`, `exp-with-timetracking` (jen JSON)
+→ `options.sKomentari`, `sSledovanimCasu`. Výchozí = zapnuto = export jako dřív (chybějící
+volba se bere jako `true`). Ořezává se **až kopie ze `sanitizeEntityForExport`**, do `db` se
+nesahá. Sledování času = pole `tt_*` + aspekt `TimeTracking` (jiná pole nemá).
+
+**Tagy v exportu** (`#exp-tagy-vystupu`, zaškrtávátka `exp-ponechat-tag`): seznam všech tagů,
+které nesou entity aktuálního rozsahu, přepočítává ho `obnovSouhrn()` při každé změně rozsahu,
+tagů, shody i ručního výběru; odškrtnuté drží `odskrtnuteTagy` (deklarované na začátku
+dialogu — funkce se volají už během jeho skládání). Odškrtnuté → `options.ponechatTagy` (jen
+když není zaškrtnuto vše) → `ponechaneTagyExportu()` ořeže `e.tags` i `db.tags` balíčku,
+**entity zůstávají**. Nahradilo „Exportovat i ostatní tagy" (`exp-other-tags`); stará volba
+`sOstatnimiTagy: false` v `buildJsonExport` dál znamená „jen tagy výběru". Payload nese
+`options.tagy` / `options.shoda`. `#exp-souhrn` říká „Do exportu půjde N entit" — prázdný
+export (typicky „všechny" + víc tagů) je vidět předem.
+
+**Formát HTML prohlížeč** (`exp-format=html`) volá `downloadStaticViewer({ entityIds,
+ponechatTagy, includeComments, sPrilohami, initialEntityId })`; `sanitizeDbForStaticViewer`
+pak nechá jen `entityIds` (vazby mimo výběr pryč, `db.tags` zúžené) a ořeže tagy. Jediná
+entita → `initialEntityId`. Hlídají to `pim/testy/export-volby.mjs` (kanárek na `db`)
+a `pim/testy/paleta-export.mjs`.
 
 Hlídá to `pim/testy/prilohy-balicky.mjs` (39 kontrol). Prohlížeč se v ní ověřuje
 **na rozbaleném archivu z disku**: otevře se `file://`, zkontroluje se, že odkazy

@@ -1,6 +1,7 @@
 // Volby obsahu v exportu (JSON i ZIP balíček pro přenos mezi PIMy):
 //   „Exportovat i s komentáři", „Exportovat sledování času"
-//   a u exportu podle tagů „Exportovat i ostatní tagy".
+//   a „Tagy v exportu" (výběr tagů, které entity v exportu ponesou) + shoda tagů
+//   u exportu podle tagů (všechny / aspoň jeden) a souhrn „Do exportu půjde N entit".
 //
 // Jde se přes skutečný dialog (zaškrtávátka + Exportovat). Výstup se zachytí
 // podvržením `downloadJsonExport`, kterou volá obsluha formuláře. Kontroluje se
@@ -23,7 +24,7 @@ await nasypej(stranka, [
 const puvodniDb = await stranka.evaluate(() => JSON.stringify(db.entities));
 
 // Otevře dialog, nastaví rozsah a zaškrtávátka, odešle a vrátí zachycený payload.
-async function exportuj({ rozsah = 'full', tagy = [], komentare, cas, ostatniTagy }) {
+async function exportuj({ rozsah = 'full', tagy = [], komentare, cas, odskrtnout = [], shoda }) {
   await stranka.evaluate(() => {
     window.__zachyceno = null;
     window.downloadJsonExport = (scope, options) => { window.__zachyceno = buildJsonExport(scope, options); };
@@ -36,7 +37,8 @@ async function exportuj({ rozsah = 'full', tagy = [], komentare, cas, ostatniTag
   const nastav = async (sel, v) => { if (v === true) await stranka.check(sel); else if (v === false) await stranka.uncheck(sel); };
   await nastav('#exp-with-comments', komentare);
   await nastav('#exp-with-timetracking', cas);
-  await nastav('#exp-other-tags', ostatniTagy);
+  if (shoda) await stranka.check('input[name="exp-shoda"][value="' + shoda + '"]');
+  for (const t of odskrtnout) await stranka.uncheck('input[name="exp-ponechat-tag"][value="' + t + '"]');
   await stranka.click('#exp-go');
   await stranka.waitForTimeout(200);
   return await stranka.evaluate(() => window.__zachyceno);
@@ -46,13 +48,22 @@ const ent = (p, id) => p.db.entities.find(e => e.id === id);
 nadpis('Dialog: zaškrtávátka');
 await stranka.evaluate(() => { openExportDialog(); document.getElementById('export-dialog').showModal(); });
 await stranka.waitForTimeout(200);
-const vychozi = await stranka.evaluate(() => ['exp-with-comments', 'exp-with-timetracking', 'exp-other-tags']
+const vychozi = await stranka.evaluate(() => ['exp-with-comments', 'exp-with-timetracking']
   .map(id => { const el = document.getElementById(id); return el ? el.checked : null; }));
-ok(s, vychozi.every(v => v === true), 'tři nová zaškrtávátka existují a výchozí je zapnuto (export jako dřív)', vychozi);
+ok(s, vychozi.every(v => v === true), 'zaškrtávátka obsahu existují a výchozí je zapnuto (export jako dřív)', vychozi);
+const tagyVystupu = await stranka.evaluate(() => [...document.querySelectorAll('input[name="exp-ponechat-tag"]')].map(c => c.value + ':' + c.checked));
+ok(s, tagyVystupu.join(',') === 'interni:true,jiny:true,klient:true,tajne:true', '„Tagy v exportu" nabízí tagy celé množiny, česky seřazené, všechny zaškrtnuté', tagyVystupu);
+ok(s, /Do exportu půjde 3 entit/.test(await stranka.textContent('#exp-souhrn')), 'souhrn říká, kolik entit do exportu půjde');
 await stranka.check('input[name="exp-scope"][value="tags"]');
-ok(s, await stranka.isVisible('#exp-other-tags'), '„Exportovat i ostatní tagy" je vidět u exportu podle tagů');
+ok(s, /žádná entita/.test(await stranka.textContent('#exp-souhrn')), 'podle tagů bez zaškrtnutého tagu: souhrn upozorní, že nepůjde nic');
+await stranka.check('input[name="exp-tag"][value="jiny"]');
+const tagyJiny = await stranka.evaluate(() => [...document.querySelectorAll('input[name="exp-ponechat-tag"]')].map(c => c.value));
+ok(s, tagyJiny.join(',') === 'jiny', '„Tagy v exportu" se zúží na tagy vybraných entit', tagyJiny);
+await stranka.check('input[name="exp-tag"][value="klient"]');
+ok(s, /žádná entita/.test(await stranka.textContent('#exp-souhrn')), 'shoda „všechny": klient+jiny nemá nikdo → souhrn to řekne předem');
+await stranka.check('input[name="exp-shoda"][value="any"]');
+ok(s, /Do exportu půjde 3 entit/.test(await stranka.textContent('#exp-souhrn')), 'shoda „aspoň jeden": 3 entity');
 await stranka.check('input[name="exp-scope"][value="full"]');
-ok(s, !(await stranka.isVisible('#exp-other-tags')), 'a u jiného rozsahu ne');
 await stranka.check('input[name="exp-format"][value="xlsx"]');
 ok(s, !(await stranka.isVisible('#exp-with-comments')), 'u Excelu se volby balíčku neukazují');
 await stranka.evaluate(() => document.getElementById('export-dialog').close());
@@ -83,11 +94,19 @@ const sTagy = await exportuj({ rozsah: 'tags', tagy: ['klient'] });
 ok(s, sTagy.db.entities.map(e => e.id).sort().join(',') === 'a,b', 'vybrané jsou entity s tagem klient');
 ok(s, ent(sTagy, 'a').tags.join(',') === 'klient,interni,tajne', 'výchozí: entity si nesou i ostatní tagy', ent(sTagy, 'a').tags);
 ok(s, ['klient', 'interni', 'tajne'].every(t => sTagy.db.tags.includes(t)), 'a seznam tagů je obsahuje', sTagy.db.tags);
-const jenVybrane = await exportuj({ rozsah: 'tags', tagy: ['klient'], ostatniTagy: false });
-ok(s, jenVybrane.db.entities.every(e => e.tags.join(',') === 'klient'), 'vypnuto: entity mají jen zaškrtnuté tagy', jenVybrane.db.entities.map(e => e.tags));
-ok(s, jenVybrane.db.tags.join(',') === 'klient', 'a seznam tagů jen zaškrtnuté', jenVybrane.db.tags);
-ok(s, JSON.stringify(jenVybrane).indexOf('tajne') < 0, 'ostatní tag v payloadu nikde není');
-const vse = await exportuj({ rozsah: 'tags', tagy: ['klient'], ostatniTagy: false, komentare: false, cas: false });
+const jenVybrane = await exportuj({ rozsah: 'tags', tagy: ['klient'], odskrtnout: ['interni', 'tajne'] });
+ok(s, jenVybrane.db.entities.map(e => e.id).sort().join(',') === 'a,b', 'odškrtnuté tagy neubírají entity');
+ok(s, jenVybrane.db.entities.every(e => e.tags.join(',') === 'klient'), 'entity mají jen ponechané tagy', jenVybrane.db.entities.map(e => e.tags));
+ok(s, jenVybrane.db.tags.join(',') === 'klient', 'a seznam tagů jen ponechané', jenVybrane.db.tags);
+ok(s, JSON.stringify(jenVybrane).indexOf('tajne') < 0, 'odškrtnutý tag v payloadu nikde není');
+const nektere = await exportuj({ rozsah: 'tags', tagy: ['klient'], odskrtnout: ['tajne'] });
+ok(s, ent(nektere, 'a').tags.join(',') === 'klient,interni', 'jde ponechat i jen některé z ostatních tagů', ent(nektere, 'a').tags);
+const plnyBezTagu = await exportuj({ odskrtnout: ['tajne', 'jiny'] });
+ok(s, plnyBezTagu.db.entities.length === 3 && ent(plnyBezTagu, 'c').tags.length === 0 && ent(plnyBezTagu, 'a').tags.join(',') === 'klient,interni',
+  'výběr tagů platí i u celé databáze', plnyBezTagu.db.entities.map(e => e.tags));
+const kterykoli = await exportuj({ rozsah: 'tags', tagy: ['klient', 'jiny'], shoda: 'any' });
+ok(s, kterykoli.db.entities.map(e => e.id).sort().join(',') === 'a,b,c', 'shoda „aspoň jeden" vybere entity s kterýmkoli tagem');
+const vse = await exportuj({ rozsah: 'tags', tagy: ['klient'], odskrtnout: ['interni', 'tajne'], komentare: false, cas: false });
 ok(s, vse.db.entities.every(e => e.comments.length === 0 && !e.aspects.includes('TimeTracking') && e.tags.join(',') === 'klient'),
   'všechny tři volby najednou');
 

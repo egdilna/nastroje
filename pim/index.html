@@ -11256,6 +11256,7 @@ function renderAll(main) {
     // uživatel klikne na vlastní řazení, jeho volba platí — dokud nezmění dotaz.
     const hleda = (state.filter.text || '').trim().length > 0;
     r = sortEntitiesBy(r, (hleda && !state._allSortRucni) ? { key: 'relevance', dir: 'desc' } : state._allSort);
+    zapamatujVysledekSeznamu('all', null, r);
     const out = document.getElementById('all-results');
     const sumEl = document.getElementById('filters-summary');
     const active = countActiveFilters();
@@ -13952,6 +13953,7 @@ function renderSavedView(main, id) {
     }
     if (!state._viewSortRucni) state._viewSortRucni = {};
     r = sortEntitiesBy(r, (hledany && !state._viewSortRucni[id]) ? { key: 'relevance', dir: 'desc' } : state._viewSort[id]);
+    zapamatujVysledekSeznamu('savedView', id, r);
     const limit = Number(state._viewLimit[id]) || 0;
     const zobrazene = limit > 0 ? r.slice(0, limit) : r;
     const orezano = zobrazene.length < r.length;
@@ -28709,6 +28711,12 @@ function paletaSestavPrikazy() {
     // kde tlačítko ukázat, protože se celá sekce bez příloh nevykresluje.
     pridej({ id: 'ent-priloha', label: '📎 Přidat přílohu', kategorie: 'Entita', hint: jmeno,
       keywords: 'soubor nahrat dokument obrazek attachment', run: () => pridejPrilohuZeCteni(ent) });
+    pridej({ id: 'ent-export-data', label: '📤 Exportovat jen tuto entitu…', kategorie: 'Entita', hint: jmeno,
+      keywords: 'export exportovat data json zip excel xlsx balicek prenos jedna entita tuto',
+      run: () => openExportDialog({ predvybrane: [ent.id] }) });
+    pridej({ id: 'ent-export-html', label: '🌐 HTML prohlížeč jen z této entity…', kategorie: 'Entita', hint: jmeno,
+      keywords: 'export exportovat html prohlizec web stranka staticky jedna entita tuto offline',
+      run: () => openExportDialog({ predvybrane: [ent.id], format: 'html' }) });
     pridej({ id: 'ent-export', label: '🖨 Export / tisk…', klavesa: 'x', kategorie: 'Entita', hint: jmeno,
       keywords: 'pdf tisknout markdown html', run: () => openEntityExportDialog(ent) });
     pridej({ id: 'ent-outline', label: '🧭 Osnova (outline)', kategorie: 'Entita', hint: jmeno,
@@ -28749,6 +28757,23 @@ function paletaSestavPrikazy() {
     pridej({ id: 'seznam-vyber', label: (_bulk.active ? '☑ Ukončit režim výběru' : '☑ Režim hromadného výběru'), klavesa: 'x',
       kategorie: 'Seznam', keywords: 'hromadne oznacit vice export',
       run: () => { bulkToggle(!_bulk.active); render(); toast(_bulk.active ? '✓ Režim výběru zapnut.' : 'Režim výběru ukončen.'); } });
+    {
+      const zobrazene = getCurrentScopeEntities();
+      pridej({ id: 'seznam-export', label: '📤 Exportovat zobrazené entity (' + zobrazene.length + ')…', kategorie: 'Seznam',
+        hint: 'Jen entity, které teď vyhovují filtru tohoto seznamu',
+        keywords: 'export exportovat data json zip excel xlsx balicek prenos filtr vyfiltrovane zobrazene pohled seznam',
+        run: () => {
+          if (!zobrazene.length) { alertMsg('Seznam je prázdný, není co exportovat.'); return; }
+          openExportDialog({ rozsah: 'view' });
+        } });
+      pridej({ id: 'seznam-export-html', label: '🌐 HTML prohlížeč ze zobrazených entit (' + zobrazene.length + ')…', kategorie: 'Seznam',
+        hint: 'Statický prohlížeč jen z entit, které teď vyhovují filtru',
+        keywords: 'export exportovat html prohlizec web stranka staticky filtr vyfiltrovane zobrazene pohled seznam offline',
+        run: () => {
+          if (!zobrazene.length) { alertMsg('Seznam je prázdný, není co exportovat.'); return; }
+          openExportDialog({ rozsah: 'view', format: 'html' });
+        } });
+    }
     if (state.view === 'all')
       pridej({ id: 'seznam-ulozit-pohled', label: '👁 Uložit aktuální filtr jako pohled…', kategorie: 'Seznam',
         keywords: 'ulozit filtr novy pohled', run: () => openSaveViewDialog() });
@@ -28787,9 +28812,9 @@ function paletaSestavPrikazy() {
   // --- Data a GitHub ---
   pridej({ id: 'data-io', label: '💾 Obrazovka Data (zálohy, import, export)', kategorie: 'Data a ' + ghJmeno(), keywords: 'zaloha json balicek prenos', run: () => setView('data-io') });
   // Export a import přímo, bez cesty přes obrazovku Data.
-  pridej({ id: 'data-export', label: '📤 Export dat…', kategorie: 'Data a ' + ghJmeno(),
+  pridej({ id: 'data-export', label: '📤 Export dat…', kategorie: 'Data a ' + ghJmeno(), zakladni: true,
     keywords: 'exportovat json zip balicek prenos zaloha excel xlsx stahnout', run: () => openExportDialog() });
-  pridej({ id: 'data-import', label: '📥 Import dat…', kategorie: 'Data a ' + ghJmeno(),
+  pridej({ id: 'data-import', label: '📥 Import dat…', kategorie: 'Data a ' + ghJmeno(), zakladni: true,
     keywords: 'importovat nacist json zip balicek prenos nahrat', run: () => openImportDialog() });
   if (maGh) {
     pridej({ id: 'gh-upload', label: '☁ Uložit na ' + ghJmeno(), klavesa: 's', kategorie: 'Data a ' + ghJmeno(),
@@ -34155,7 +34180,28 @@ function sanitizeEntityForExport(entity) {
 }
 
 // Zjisti aktuálně viditelné entity – respektuje aktivní pohled a filtry
+// Poslední výsledek seznamu entit (Vše, uložený pohled) přesně tak, jak ho uživatel vidí:
+// se všemi filtry včetně rozšířených, vazeb, atributů a rychlého hledání v pohledu.
+// Filtry Vše žijí v polích formuláře, takže je mimo render znovu spočítat nejde —
+// proto si render výsledek odloží a export „aktuálního pohledu" bere právě ten.
+// Ukládají se všechny nalezené entity, ne jen řádky oříznuté limitem zobrazení.
+let _vysledekSeznamu = null;
+function zapamatujVysledekSeznamu(view, savedViewId, entity) {
+  _vysledekSeznamu = { view, savedViewId: savedViewId || null, ids: entity.map(e => e.id) };
+}
+function vysledekSeznamuProAktualniPohled() {
+  const v = _vysledekSeznamu;
+  if (!v || v.view !== state.view) return null;
+  if (v.view === 'savedView' && v.savedViewId !== state.savedViewId) return null;
+  return v.ids.map(id => findEntity(id)).filter(Boolean);
+}
+
 function getCurrentScopeEntities() {
+  // Vše a uložený pohled: přesně to, co je vyfiltrované na obrazovce
+  if (state.view === 'all' || state.view === 'savedView') {
+    const zobrazene = vysledekSeznamuProAktualniPohled();
+    if (zobrazene) return zobrazene;
+  }
   // Inbox
   if (state.view === 'inbox') {
     return db.entities.filter(e => e.inbox && !e.archived);
@@ -34216,6 +34262,51 @@ function getCurrentScopeEntities() {
   return [];
 }
 
+// Jediné místo, které z rozsahu exportu udělá seznam entit. Sdílí ho JSON, ZIP,
+// Excel, HTML prohlížeč i živý souhrn v dialogu, takže se nemohou rozejít
+// (dřív Excel bral u tagů „aspoň jeden" a JSON „všechny").
+//   full     – celá databáze
+//   view     – přesně to, co je vyfiltrované na obrazovce (getCurrentScopeEntities)
+//   tags     – nearchivované entity s tagy `options.tags`; `options.shoda`:
+//              'all' (výchozí) = musí mít všechny, 'any' = stačí kterýkoli
+//   selected – `options.entityIds`, s `includeRelated` i entity, na které vedou vazby
+function entityProRozsahExportu(scope, options) {
+  options = options || {};
+  if (scope === 'full') return db.entities.slice();
+  if (scope === 'view') return getCurrentScopeEntities();
+  if (scope === 'tags') {
+    const tags = options.tags || [];
+    if (!tags.length) return [];
+    const kterykoli = options.shoda === 'any';
+    return db.entities.filter(e => {
+      if (e.archived) return false;
+      const et = e.tags || [];
+      return kterykoli ? tags.some(t => et.includes(t)) : tags.every(t => et.includes(t));
+    });
+  }
+  if (scope === 'selected') {
+    const ids = options.entityIds || [];
+    let entities = db.entities.filter(e => ids.includes(e.id));
+    if (options.includeRelated) {
+      const extra = new Set();
+      entities.forEach(e => (e.links || []).forEach(l => { if (!ids.includes(l.to)) extra.add(l.to); }));
+      entities = [...entities, ...db.entities.filter(e => extra.has(e.id))];
+    }
+    return entities;
+  }
+  throw new Error('Neplatný scope: ' + scope);
+}
+
+// Které tagy mají v exportu zůstat: `options.ponechatTagy` (výběr z dialogu „Tagy
+// v exportu"), u exportu podle tagů ještě starší volba `sOstatnimiTagy: false`
+// (= jen tagy, podle kterých se vybíralo). null = všechny.
+function ponechaneTagyExportu(scope, options) {
+  options = options || {};
+  if (Array.isArray(options.ponechatTagy)) return new Set(options.ponechatTagy);
+  if (scope === 'tags' && options.sOstatnimiTagy === false) return new Set(options.tags || []);
+  return null;
+}
+
 // Sestaví export objekt podle scope
 function buildJsonExport(scope, options) {
   options = options || {};
@@ -34245,17 +34336,7 @@ function buildJsonExport(scope, options) {
     result.db.customTemplates = JSON.parse(JSON.stringify(db.customTemplates || []));
     result.db.customAspects = JSON.parse(JSON.stringify(db.customAspects || []));
   } else if (scope === 'selected') {
-    const ids = options.entityIds || [];
-    entities = db.entities.filter(e => ids.includes(e.id));
-    if (options.includeRelated) {
-      // Přidat entity, na které vybrané odkazují
-      const extra = new Set();
-      entities.forEach(e => (e.links || []).forEach(l => {
-        if (!ids.includes(l.to)) extra.add(l.to);
-      }));
-      const extras = db.entities.filter(e => extra.has(e.id));
-      entities = [...entities, ...extras];
-    }
+    entities = entityProRozsahExportu('selected', options);
     // Custom aspekty referencované entitami zachovat
     const usedAspects = new Set();
     entities.forEach(e => (e.aspects || []).forEach(a => usedAspects.add(a)));
@@ -34266,13 +34347,13 @@ function buildJsonExport(scope, options) {
     result.db.tags = [...usedTags];
   } else if (scope === 'tags') {
     const tags = options.tags || [];
-    entities = db.entities.filter(e => !e.archived && tags.every(t => (e.tags || []).includes(t)));
+    entities = entityProRozsahExportu('tags', options);
     const usedAspects = new Set();
     entities.forEach(e => (e.aspects || []).forEach(a => usedAspects.add(a)));
     result.db.customAspects = (db.customAspects || []).filter(ca => usedAspects.has(ca.key));
     // Ostatní tagy: zapnuto (výchozí) = entity si nesou všechny své tagy a seznam
     // tagů je všechny obsahuje; vypnuto = jen zaškrtnuté (entity se ořežou níž).
-    if (options.sOstatnimiTagy === false) {
+    if (options.sOstatnimiTagy === false && !Array.isArray(options.ponechatTagy)) {
       result.db.tags = [...tags];
     } else {
       const usedTags = new Set(tags);
@@ -34307,9 +34388,9 @@ function buildJsonExport(scope, options) {
   }
   // Volby obsahu. Pracuje se nad kopiemi ze `sanitizeEntityForExport`, do `db` se nesahá.
   // Výchozí (volba chybí) = vše jako dřív.
-  if (options.sKomentari === false || options.sSledovanimCasu === false ||
-      (scope === 'tags' && options.sOstatnimiTagy === false)) {
-    const ponechatTagy = new Set(options.tags || []);
+  const ponechatTagy = ponechaneTagyExportu(scope, options);
+  if (ponechatTagy) result.db.tags = (result.db.tags || []).filter(t => ponechatTagy.has(t));
+  if (options.sKomentari === false || options.sSledovanimCasu === false || ponechatTagy) {
     result.db.entities.forEach(e => {
       if (options.sKomentari === false) e.comments = [];
       if (options.sSledovanimCasu === false) {
@@ -34317,7 +34398,7 @@ function buildJsonExport(scope, options) {
         if (e.attributes) Object.keys(e.attributes).forEach(k => { if (k.startsWith('tt_')) delete e.attributes[k]; });
         if (Array.isArray(e.aspects)) e.aspects = e.aspects.filter(a => a !== 'TimeTracking');
       }
-      if (scope === 'tags' && options.sOstatnimiTagy === false && Array.isArray(e.tags)) {
+      if (ponechatTagy && Array.isArray(e.tags)) {
         e.tags = e.tags.filter(t => ponechatTagy.has(t));
       }
     });
@@ -34327,6 +34408,8 @@ function buildJsonExport(scope, options) {
     sSledovanimCasu: options.sSledovanimCasu !== false
   };
   if (scope === 'tags') result.options.sOstatnimiTagy = options.sOstatnimiTagy !== false;
+  if (scope === 'tags' && options.shoda === 'any') result.options.shoda = 'any';
+  if (ponechatTagy) result.options.tagy = [...ponechatTagy].sort((a, b) => a.localeCompare(b, 'cs'));
   return result;
 }
 
@@ -35012,33 +35095,41 @@ function openExportDialog(opts) {
   // Výběr entit se drží tady, ne v zaškrtávátkách: seznam se překresluje při filtrování
   // a je oříznutý na 200 položek, takže by se zaškrtnuté položky mimo výřez ztrácely.
   const vybraneId = new Set((opts.predvybrane || []).filter(id => findEntity(id)));
+  // Tagy odškrtnuté v „Tagy v exportu" drží se tady, aby přežily přepočet seznamu
+  // při změně rozsahu (funkce níž se volají už během skládání dialogu).
+  const odskrtnuteTagy = new Set();
   // Spočítat počty
   const allCount = db.entities.length;
   const viewEntities = getCurrentScopeEntities();
   const viewCount = viewEntities.length;
+  // opts.rozsah === 'view': předvybrat „Aktuální pohled" (paleta: export zobrazených entit)
+  const predvolenyPohled = opts.rozsah === 'view' && viewCount > 0 && !vybraneId.size;
 
   d.innerHTML = '<form method="dialog" id="export-form">' +
     '<h3>Export dat</h3>' +
     '<fieldset><legend>Formát</legend>' +
       '<label><input type="radio" name="exp-format" value="json" checked> <strong>JSON</strong> – kompletní data, pro přenos mezi PIM</label><br>' +
-      '<label><input type="radio" name="exp-format" value="xlsx"> <strong>Excel</strong> – tabulka pro lidi, lze otevřít v Excelu / LibreOffice</label>' +
+      '<label><input type="radio" name="exp-format" value="xlsx"> <strong>Excel</strong> – tabulka pro lidi, lze otevřít v Excelu / LibreOffice</label><br>' +
+      '<label><input type="radio" name="exp-format" value="html"> <strong>HTML prohlížeč</strong> – samostatná stránka jen pro čtení, otevře se v kterémkoli prohlížeči</label>' +
       '<div id="exp-files-row" style="margin-top:0.4em;">' +
-        '<label><input type="checkbox" id="exp-with-files"> <strong>I soubory příloh</strong> – stáhne se ZIP místo JSONu</label>' +
-        '<p class="meta">Do balíčku půjde JSON i soubory. Při importu do druhého PIM se přílohy obnoví; opakovaný import téhož balíčku nic nezdvojí, protože se přílohy poznávají podle id.</p>' +
+        '<label><input type="checkbox" id="exp-with-files"> <strong>I soubory příloh</strong> – stáhne se ZIP místo samotného souboru</label>' +
+        '<p class="meta" id="exp-files-json">Do balíčku půjde JSON i soubory. Při importu do druhého PIM se přílohy obnoví; opakovaný import téhož balíčku nic nezdvojí, protože se přílohy poznávají podle id.</p>' +
         '<label><input type="checkbox" id="exp-with-comments" checked> Exportovat i s komentáři</label><br>' +
-        '<label><input type="checkbox" id="exp-with-timetracking" checked> Exportovat sledování času</label>' +
+        '<span id="exp-timetracking-row"><label><input type="checkbox" id="exp-with-timetracking" checked> Exportovat sledování času</label></span>' +
       '</div>' +
     '</fieldset>' +
 
     '<fieldset><legend>Co exportovat</legend>' +
-      '<label><input type="radio" name="exp-scope" value="full"' + (vybraneId.size ? '' : ' checked') + '> Celá databáze (' + allCount + ' entit)</label><br>' +
-      '<label><input type="radio" name="exp-scope" value="view"' + (viewCount === 0 ? ' disabled' : '') + '> Aktuální pohled (' + viewCount + ' entit)</label><br>' +
+      '<label><input type="radio" name="exp-scope" value="full"' + (vybraneId.size || predvolenyPohled ? '' : ' checked') + '> Celá databáze (' + allCount + ' entit)</label><br>' +
+      '<label><input type="radio" name="exp-scope" value="view"' + (viewCount === 0 ? ' disabled' : '') + (predvolenyPohled ? ' checked' : '') + '> Aktuální pohled (' + viewCount + ' entit)</label><br>' +
       '<label><input type="radio" name="exp-scope" value="tags"> Podle tagů (musí mít všechny zaškrtnuté)…</label><br>' +
       '<label><input type="radio" name="exp-scope" value="selected"' + (vybraneId.size ? ' checked' : '') + '> Vybrané entity ručně…</label>' +
     '</fieldset>' +
 
     '<div id="exp-tags-area" style="display:none;"></div>' +
     '<div id="exp-selected-area" style="display:none;"></div>' +
+    '<p id="exp-souhrn"></p>' +
+    '<div id="exp-tagy-vystupu"></div>' +
     '<div id="exp-xlsx-options" style="display:none;"></div>' +
 
     '<div class="btn-group">' +
@@ -35063,14 +35154,15 @@ function openExportDialog(opts) {
   if (allTags.length === 0) {
     tagsArea.innerHTML = '<fieldset><legend>Tagy</legend><p class="meta">V databázi nejsou žádné tagy.</p></fieldset>';
   } else {
-    tagsArea.innerHTML = '<fieldset><legend>Tagy (musí mít VŠECHNY zaškrtnuté)</legend>' +
+    tagsArea.innerHTML = '<fieldset><legend>Vybrat entity podle tagů</legend>' +
+      '<p><span id="exp-shoda-popis">Entita musí mít:</span> ' +
+        '<label><input type="radio" name="exp-shoda" value="all" checked> všechny zaškrtnuté tagy</label> ' +
+        '<label><input type="radio" name="exp-shoda" value="any"> aspoň jeden z nich</label></p>' +
       '<div class="btn-group" style="margin-bottom:0.5em;">' +
         '<button type="button" id="exp-tags-all">Vybrat vše</button>' +
         '<button type="button" id="exp-tags-none">Zrušit výběr</button>' +
         '<span class="meta" id="exp-tags-count"></span>' +
       '</div>' +
-      '<p class="meta" id="exp-other-tags-row"><label><input type="checkbox" id="exp-other-tags" checked> Exportovat i ostatní tagy</label> ' +
-        '<span>– vypnuto: entity si ponesou jen zaškrtnuté tagy, ostatní se z nich v exportu odeberou.</span></p>' +
       '<div class="checkbox-list" style="max-height:200px;overflow:auto;border:1px solid #ccc;padding:0.3em;">' +
         allTags.map(t => {
           const n = db.entities.filter(e => !e.archived && (e.tags || []).includes(t)).length;
@@ -35080,11 +35172,13 @@ function openExportDialog(opts) {
     '</fieldset>';
     function updateTagCount() {
       const sel = [...document.querySelectorAll('input[name="exp-tag"]:checked')].map(c => c.value);
-      // Stejné pravidlo jako export: entita musí mít VŠECHNY zaškrtnuté tagy.
-      const n = sel.length === 0 ? 0 : db.entities.filter(e => !e.archived && sel.every(t => (e.tags || []).includes(t))).length;
+      // Stejné pravidlo jako export — počítá ho tentýž resolver.
+      const n = entityProRozsahExportu('tags', { tags: sel, shoda: vybranaShoda() }).length;
       document.getElementById('exp-tags-count').textContent = ' Vyhovuje ' + n + ' entit.';
+      obnovSouhrn();
     }
     document.querySelectorAll('input[name="exp-tag"]').forEach(cb => cb.onchange = updateTagCount);
+    document.querySelectorAll('input[name="exp-shoda"]').forEach(r => r.onchange = updateTagCount);
     document.getElementById('exp-tags-all').onclick = () => {
       document.querySelectorAll('input[name="exp-tag"]').forEach(cb => cb.checked = true);
       updateTagCount();
@@ -35096,10 +35190,86 @@ function openExportDialog(opts) {
     updateTagCount();
   }
 
+  // === Souhrn a „Tagy v exportu" ===
+  // Souhrn říká předem, kolik entit do exportu půjde — prázdný export se tak pozná
+  // ještě před stažením. „Tagy v exportu" nabízí všechny tagy, které entity
+  // v exportu nesou; odškrtnutý tag se z exportovaných entit (a seznamu tagů)
+  // odebere, entity samy zůstávají. Platí pro JSON, ZIP i HTML prohlížeč.
+  function vybranaShoda() {
+    const r = document.querySelector('input[name="exp-shoda"]:checked');
+    return r ? r.value : 'all';
+  }
+  function aktualniVolbyRozsahu() {
+    const scopeEl = document.querySelector('input[name="exp-scope"]:checked');
+    const scope = scopeEl ? scopeEl.value : 'full';
+    const incl = document.getElementById('exp-include-related');
+    return {
+      scope,
+      tags: [...document.querySelectorAll('input[name="exp-tag"]:checked')].map(c => c.value),
+      shoda: vybranaShoda(),
+      entityIds: [...vybraneId],
+      includeRelated: !!(incl && incl.checked)
+    };
+  }
+  function entityVExportu() {
+    const v = aktualniVolbyRozsahu();
+    return entityProRozsahExportu(v.scope, v);
+  }
+  function vybraneTagyVystupu() {
+    const vse = [...document.querySelectorAll('input[name="exp-ponechat-tag"]')];
+    if (!vse.length) return null;
+    const zaskrtnute = vse.filter(c => c.checked).map(c => c.value);
+    return zaskrtnute.length === vse.length ? null : zaskrtnute;   // null = všechny
+  }
+  function obnovSouhrn() {
+    const souhrn = document.getElementById('exp-souhrn');
+    const obal = document.getElementById('exp-tagy-vystupu');
+    if (!souhrn || !obal) return;
+    const ents = entityVExportu();
+    souhrn.textContent = ents.length
+      ? 'Do exportu půjde ' + ents.length + ' entit.'
+      : 'Do exportu teď nepůjde žádná entita — upravte výběr.';
+    const pocty = new Map();
+    ents.forEach(e => (e.tags || []).forEach(t => pocty.set(t, (pocty.get(t) || 0) + 1)));
+    const tagy = [...pocty.keys()].sort((a, b) => a.localeCompare(b, 'cs'));
+    if (!tagy.length) { obal.innerHTML = ''; return; }
+    obal.innerHTML = '<fieldset><legend>Tagy v exportu</legend>' +
+      '<p class="meta">Odškrtnutý tag se z exportovaných entit odebere. Entity samy v exportu zůstanou.</p>' +
+      '<div class="btn-group" style="margin-bottom:0.5em;">' +
+        '<button type="button" id="exp-ptag-all">Zaškrtnout všechny tagy</button>' +
+        '<button type="button" id="exp-ptag-none">Odškrtnout všechny tagy</button>' +
+        '<span class="meta" id="exp-ptag-count"></span>' +
+      '</div>' +
+      '<div class="checkbox-list" style="max-height:200px;overflow:auto;border:1px solid #ccc;padding:0.3em;">' +
+        tagy.map(t => '<label><input type="checkbox" name="exp-ponechat-tag" value="' + escapeHtml(t) + '"' +
+          (odskrtnuteTagy.has(t) ? '' : ' checked') + '> ' + escapeHtml(t) +
+          ' <span class="meta">(' + pocty.get(t) + ')</span></label>').join('') +
+      '</div></fieldset>';
+    const pocet = () => {
+      const vse = obal.querySelectorAll('input[name="exp-ponechat-tag"]');
+      const z = obal.querySelectorAll('input[name="exp-ponechat-tag"]:checked');
+      obal.querySelector('#exp-ptag-count').textContent = ' V exportu ' + z.length + ' z ' + vse.length + ' tagů.';
+    };
+    obal.querySelectorAll('input[name="exp-ponechat-tag"]').forEach(cb => cb.onchange = () => {
+      if (cb.checked) odskrtnuteTagy.delete(cb.value); else odskrtnuteTagy.add(cb.value);
+      pocet();
+    });
+    obal.querySelector('#exp-ptag-all').onclick = () => {
+      obal.querySelectorAll('input[name="exp-ponechat-tag"]').forEach(cb => { cb.checked = true; odskrtnuteTagy.delete(cb.value); });
+      pocet();
+    };
+    obal.querySelector('#exp-ptag-none').onclick = () => {
+      obal.querySelectorAll('input[name="exp-ponechat-tag"]').forEach(cb => { cb.checked = false; odskrtnuteTagy.add(cb.value); });
+      pocet();
+    };
+    pocet();
+  }
+
   // Naplnit list entit
   function updateSelCount() {
     const el = document.getElementById('exp-sel-count');
     if (el) el.textContent = 'Vybráno: ' + vybraneId.size + ' entit.';
+    obnovSouhrn();
   }
   function refreshEntityList(filter) {
     const wrap = document.getElementById('exp-entity-list');
@@ -35134,6 +35304,7 @@ function openExportDialog(opts) {
       const v = document.querySelector('input[name="exp-scope"]:checked').value;
       selArea.style.display = (v === 'selected') ? 'block' : 'none';
       tagsArea.style.display = (v === 'tags') ? 'block' : 'none';
+      obnovSouhrn();
     };
   });
 
@@ -35192,15 +35363,27 @@ function openExportDialog(opts) {
       };
     });
   }
-  // Soubory příloh dávají smysl jen u JSON balíčku, ne u tabulky pro lidi.
+  // Soubory příloh a volby obsahu dávají smysl u JSON balíčku a HTML prohlížeče,
+  // ne u tabulky pro lidi. Sledování času je jen v JSONu (prohlížeč ho neukazuje).
   function prepniVolbuSouboru() {
     const fmt = document.querySelector('input[name="exp-format"]:checked').value;
     const row = document.getElementById('exp-files-row');
-    if (row) row.style.display = (fmt === 'json') ? 'block' : 'none';
+    if (row) row.style.display = (fmt === 'json' || fmt === 'html') ? 'block' : 'none';
+    const tt = document.getElementById('exp-timetracking-row');
+    if (tt) tt.style.display = (fmt === 'json') ? '' : 'none';
+    const pj = document.getElementById('exp-files-json');
+    if (pj) pj.style.display = (fmt === 'json') ? '' : 'none';
   }
+  { const _inc = document.getElementById('exp-include-related'); if (_inc) _inc.onchange = obnovSouhrn; }
+  obnovSouhrn();
   document.querySelectorAll('input[name="exp-format"]').forEach(r => r.onchange = () => {
     renderXlsxOptions(); prepniVolbuSouboru();
   });
+  // opts.format: předvybraný formát (paleta: „… jako HTML prohlížeč")
+  if (opts.format) {
+    const _f = document.querySelector('input[name="exp-format"][value="' + opts.format + '"]');
+    if (_f) _f.checked = true;
+  }
   renderXlsxOptions();
   prepniVolbuSouboru();
 
@@ -35220,6 +35403,8 @@ function openExportDialog(opts) {
         sKomentari: zaskrtnuto('exp-with-comments'),
         sSledovanimCasu: zaskrtnuto('exp-with-timetracking')
       };
+      const _tagyVystupu = vybraneTagyVystupu();
+      if (_tagyVystupu) obsah.ponechatTagy = _tagyVystupu;
       if (scope === 'selected') {
         const ids = [...vybraneId];
         if (ids.length === 0) { alertMsg('Vyber alespoň jednu entitu.'); return; }
@@ -35228,33 +35413,38 @@ function openExportDialog(opts) {
       } else if (scope === 'tags') {
         const tags = [...document.querySelectorAll('input[name="exp-tag"]:checked')].map(c => c.value);
         if (tags.length === 0) { alertMsg('Vyber alespoň jeden tag.'); return; }
-        vystup('tags', Object.assign({ tags, sOstatnimiTagy: zaskrtnuto('exp-other-tags') }, obsah));
+        vystup('tags', Object.assign({ tags, shoda: vybranaShoda() }, obsah));
       } else {
         vystup(scope, obsah);
       }
       d.close();
       return;
     }
+    if (fmt === 'html') {
+      // HTML prohlížeč jen nad entitami z výběru (statický prohlížeč, read-only).
+      const v = aktualniVolbyRozsahu();
+      if (scope === 'selected' && !v.entityIds.length) { alertMsg('Vyber alespoň jednu entitu.'); return; }
+      if (scope === 'tags' && !v.tags.length) { alertMsg('Vyber alespoň jeden tag.'); return; }
+      const ents = entityProRozsahExportu(scope, v);
+      if (!ents.length) { alertMsg('Do exportu nepůjde žádná entita — upravte výběr.'); return; }
+      const opts = {
+        entityIds: ents.map(e => e.id),
+        includeComments: (document.getElementById('exp-with-comments') || {}).checked !== false,
+        sPrilohami: !!(document.getElementById('exp-with-files') || {}).checked
+      };
+      const _tagyVystupu = vybraneTagyVystupu();
+      if (_tagyVystupu) opts.ponechatTagy = _tagyVystupu;
+      // Jedna entita = prohlížeč se rovnou otevře na ní.
+      if (ents.length === 1) opts.initialEntityId = ents[0].id;
+      d.close();
+      downloadStaticViewer(opts);
+      return;
+    }
     if (fmt === 'xlsx') {
-      let entities;
-      if (scope === 'full') entities = db.entities;
-      else if (scope === 'view') entities = getCurrentScopeEntities();
-      else if (scope === 'tags') {
-        const tags = [...document.querySelectorAll('input[name="exp-tag"]:checked')].map(c => c.value);
-        if (tags.length === 0) { alertMsg('Vyber alespoň jeden tag.'); return; }
-        entities = db.entities.filter(e => !e.archived && (e.tags || []).some(t => tags.includes(t)));
-      } else if (scope === 'selected') {
-        const ids = [...vybraneId];
-        if (ids.length === 0) { alertMsg('Vyber alespoň jednu entitu.'); return; }
-        entities = db.entities.filter(e => ids.includes(e.id));
-        if (document.getElementById('exp-include-related').checked) {
-          const extra = new Set();
-          entities.forEach(e => (e.links || []).forEach(l => {
-            if (!ids.includes(l.to)) extra.add(l.to);
-          }));
-          entities = [...entities, ...db.entities.filter(e => extra.has(e.id))];
-        }
-      }
+      const _v = aktualniVolbyRozsahu();
+      if (scope === 'tags' && !_v.tags.length) { alertMsg('Vyber alespoň jeden tag.'); return; }
+      if (scope === 'selected' && !_v.entityIds.length) { alertMsg('Vyber alespoň jednu entitu.'); return; }
+      const entities = entityProRozsahExportu(scope, _v);
       const columns = {};
       ['id','title','aspects','tags','inbox','archived','confidence','validFrom','validTo','body','commentsCount','attachmentsCount','linksCount','createdAt','updatedAt','customAttrs'].forEach(k => {
         const cb = document.querySelector('input[name="col-' + k + '"]');
@@ -45117,6 +45307,26 @@ function sanitizeDbForStaticViewer(filterTags, opts) {
     clean._filterInfo = { tags: filterTags, beforeCount, afterCount: clean.entities.length };
   }
 
+  // Jen vybrané entity (export z dialogu Export dat ve formátu HTML prohlížeč).
+  // Vazby mimo výběr se odstraní, seznam tagů se zúží na použité.
+  if (Array.isArray(opts.entityIds)) {
+    const ids = new Set(opts.entityIds);
+    clean.entities = (clean.entities || []).filter(e => ids.has(e.id));
+    clean.entities.forEach(e => {
+      if (Array.isArray(e.links)) e.links = e.links.filter(l => ids.has(l.to));
+    });
+    const pouzite = new Set();
+    clean.entities.forEach(e => (e.tags || []).forEach(t => pouzite.add(t)));
+    clean.tags = (Array.isArray(clean.tags) ? clean.tags : []).filter(t => pouzite.has(t));
+    clean._filterInfo = { entityIds: clean.entities.length };
+  }
+  // Jen vybrané tagy (dialog Export dat, „Tagy v exportu").
+  if (Array.isArray(opts.ponechatTagy)) {
+    const ponechat = new Set(opts.ponechatTagy);
+    (clean.entities || []).forEach(e => { if (Array.isArray(e.tags)) e.tags = e.tags.filter(t => ponechat.has(t)); });
+    if (Array.isArray(clean.tags)) clean.tags = clean.tags.filter(t => ponechat.has(t));
+  }
+
   // Vyloučit komentáře, pokud uživatel nechce
   if (opts.includeComments === false) {
     (clean.entities || []).forEach(e => {
@@ -45186,7 +45396,9 @@ function buildStaticViewerHtml(opts) {
     includeTags: opts.includeTags !== false,
     sPrilohami: !!opts.sPrilohami,
     sebrane: opts.sebrane,
-    povoleneCesty: opts.povoleneCesty || null
+    povoleneCesty: opts.povoleneCesty || null,
+    entityIds: opts.entityIds || null,
+    ponechatTagy: opts.ponechatTagy || null
   });
   // Aplikovat přepis názvu/popisu, pokud zadán
   if (opts.overrideTitle !== undefined) cleanDb.title = opts.overrideTitle;
@@ -47116,12 +47328,14 @@ function downloadStaticViewer(opts) {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 
     // Spočítat statistiky pro toast
-    let exportedEntityCount = db.entities.length;
+    let exportedEntityCount = Array.isArray(opts.entityIds) ? opts.entityIds.length : db.entities.length;
     if (Array.isArray(opts.filterTags) && opts.filterTags.length > 0) {
       const tagList = opts.filterTags.slice();
       exportedEntityCount = db.entities.filter(e => !e.archived && tagList.every(t => (e.tags || []).includes(t))).length;
     }
-    const attCount = db.entities.reduce((s, e) => s + ((e.attachments || []).length), 0);
+    const _idsVProhlizeci = Array.isArray(opts.entityIds) ? new Set(opts.entityIds) : null;
+    const attCount = db.entities.filter(e => !_idsVProhlizeci || _idsVProhlizeci.has(e.id))
+      .reduce((s, e) => s + ((e.attachments || []).length), 0);
     const sizeKb = Math.round(html.length / 1024);
     let msg = '✓ Vygenerován statický prohlížeč „' + filename + '" (' + sizeKb + ' KB, ' + exportedEntityCount + ' entit)';
     if (opts.filterTags && opts.filterTags.length > 0) {
