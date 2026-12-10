@@ -489,6 +489,15 @@ kolísat, hledej nový zdroj času nebo náhody, ne důvod, proč to nevadí.
 Zmrazený okamžik je prosinec 2026 schválně — je to měsíc, ve kterém má ukázkový projekt
 termín, takže snímek kalendáře není prázdný.
 
+## Rozvržení přes celou šířku
+`main` nemá `max-width` — obsah vždy využívá celou šířku okna, v každém motivu. Na
+širokém okně se pole formuláře úprav skládají do sloupců (`.dsec-form`, mřížka
+`auto-fill,minmax(22rem,1fr)`); textová pole, vazby, checklisty, tagy a ustanovení
+zabírají celou řádku (`.fld-<typ>`). Pořadí v DOM se nemění, odečítač čte pole stejně.
+Výběrová a textová pole bez vlastního stylu dostávají jednotný vzhled přes `:where(...)`
+(nulová specifičnost — jakýkoli konkrétní styl má přednost). Kanban roztahuje sloupce
+(`auto-fit`). Hlavička je přilepená jen na širším a vyšším okně.
+
 ## Nadpis detailu se nesmí smrsknout
 `.dh` je `flex-wrap:wrap` a `.dt` v něm mělo `min-width:0`. Nadpis se tím smrskl na nejdelší
 slovo, tlačítka akcí si vzala zbytek řádky a z „Alice Nováková (Osoba)" byl tři řádky vysoký
