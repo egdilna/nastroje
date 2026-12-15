@@ -9732,7 +9732,12 @@ function mdZdrojText(entity, zdroj) {
 // komentáře a v seznamu se to má poznat.
 function mdZapisZdroj(entity, zdroj, text) {
   if (!entity) return false;
-  if (!zdroj || zdroj === 'body') { entity.body = text; return true; }
+  if (!zdroj || zdroj === 'body') {
+    // Tělo ze sourceread je jen ke čtení – změna by se při dalším načtení ztratila.
+    if (zdrojJenCteni(entity)) { toast('Text entity je jen ke čtení (bere se ze souboru v sourceread).', 4000); return false; }
+    entity.body = text;
+    return true;
+  }
   if (zdroj.indexOf('attr:') === 0) {
     if (!entity.attributes) entity.attributes = {};
     entity.attributes[zdroj.slice(5)] = text;
@@ -15202,6 +15207,7 @@ function renderDetailRead(main, e) {
     trackerHtml +
     topicHtml +
     securedNoticeHtml +
+    zdrojInfoHtml(e) +
     renderQuestionAnswersSection(e) +
     renderEventAttendeesSection(e) +
     renderEventTasksSection(e) +
@@ -15778,6 +15784,9 @@ function renderDetailRead(main, e) {
       openUrlInPopup(url);
     };
   });
+  // Text ze souboru (sourcemd / sourceread): ovládání a občasné ověření souboru.
+  zdrojPripojOvladani(e);
+  zdrojObnovVDetailu(e);
   // Secured aspect: tlačítko pro odemčení/zamčení
   const unlockBtn = document.getElementById('secured-unlock-btn');
   if (unlockBtn) {
@@ -17075,7 +17084,12 @@ function renderDetailEdit(main, e) {
 
     '<section><h3>Obsah (Markdown)</h3>' +
       '<label for="d-body" class="sr-only">Tělo</label>' +
-      '<textarea id="d-body" class="body-edit" rows="20">' + escapeHtml(e.body) + '</textarea>' +
+      (zdrojEntity(e)
+        ? '<p class="meta" id="d-body-zdroj">' + (zdrojJenCteni(e)
+            ? '📄 Text se bere ze souboru v atributu sourceread a je jen ke čtení. Úpravy dělejte ve zdrojovém souboru.'
+            : '📄 Text se ukládá do souboru v atributu sourcemd.') + '</p>'
+        : '') +
+      '<textarea id="d-body" class="body-edit" rows="20"' + (zdrojJenCteni(e) ? ' readonly aria-describedby="d-body-zdroj"' : '') + '>' + escapeHtml(e.body) + '</textarea>' +
       '<div class="md-field-actions" id="d-body-actions">' +
         buildMdFieldActions('d-body', 'body', 'Tělo entity', e.body, false) +
       '</div>' +
@@ -30807,6 +30821,9 @@ async function slucSVzdalenym(opts) {
     const text = await GH._fetchContent(meta);
     const jejich = JSON.parse(text);
     if (!jejich || !Array.isArray(jejich.entities)) throw new Error('Soubor neobsahuje entity.');
+    // Těla uložená v souborech (sourcemd / sourceread) jsou v JSONu prázdná —
+    // doplnit z paměti dřív, než se slučuje, jinak by to vypadalo jako smazání textu.
+    zdrojDoplnTela(jejich);
     const vysledek = ghPrevezmiSlouceni(jejich, meta.sha, opts);
     if (!vysledek) return false;
     return true;
@@ -31541,6 +31558,7 @@ const GH = {
       const text = await this._fetchContent(meta);
       const parsed = JSON.parse(text);
       if (!parsed.entities) throw new Error('Soubor neobsahuje entity.');
+      zdrojDoplnTela(parsed);
       // zachovat nastavení (téma, jméno, GH config), nahradit jen db
       db = parsed;
       normalizujKonceRadkuVDb();
@@ -31571,6 +31589,8 @@ const GH = {
       if (!silent) toast('✓ Načteno z ' + ghJmeno() + 'u: ' + db.entities.length + ' entit, ' + getAllTags().length + ' tagů, ' + db.savedViews.length + ' pohledů.');
       playSound('load');
       render();
+      // Těla entit se sourcemd / sourceread se dotáhnou ze souborů na pozadí.
+      zdrojNactiVse();
       return true;
     } catch (e) {
       if (throwOnError) {
@@ -31709,10 +31729,18 @@ const GH = {
       // znovu jen proto, aby zápis prošel.**
       let currentSha = (db.ghMeta && db.ghMeta.sha) || null;
 
+      // 2b) Těla entit se sourcemd: zapsat do jejich souborů. Co se zapsat
+      // nepodaří, zůstane v JSONu (zdrojOrezTela ho nevynechá).
+      try {
+        const chybZdroju = await zdrojUlozTela();
+        if (chybZdroju) statusMsg('Texty do souborů: ' + chybZdroju + ' se nepodařilo uložit, zůstávají v databázi. Podrobnosti jsou v detailu entity.');
+      } catch (eZ) { debug('Zápis těl do souborů selhal: ' + eZ.message); }
+
       // 3) Příprava obsahu musí jít znovu po každém sloučení, proto je to funkce.
       const path = g.path.split('/').map(encodeURIComponent).join('/');
       const pripravObsah = () => {
         const exportData = JSON.parse(JSON.stringify(db));
+        zdrojOrezTela(exportData);
         for (const e of exportData.entities) {
           if (e.attachments) {
             e.attachments = e.attachments.map(att => {
@@ -31793,7 +31821,7 @@ const GH = {
       db.ghMeta.branch = g.branch || 'main';
       // Nový základ je to, co jsme právě odeslali — od téhle chvíle je to obsah
       // souboru na GitHubu. Bere se bez další kopie, `odeslano` už kopie je.
-      ghZakladPrevezmi(odeslano);
+      ghZakladPrevezmi(zdrojDoplnTela(odeslano));
       // Vlastní commit se nesmí tvářit jako cizí, jinak se aplikace sloučí sama
       // se sebou. Sha bereme rovnou z odpovědi.
       ghZapamatujCommit(res.commit && res.commit.sha ? res.commit.sha : null);
@@ -32239,6 +32267,382 @@ async function pushEntityToGitlab(entity) {
     parsed => 'PIM: ' + (getDisplayTitle(entity) || 'entita') + ' → ' + parsed.path,
     async () => obsahEntityProRepozitar(entity));
 }
+// ===== TĚLO ENTITY ZE SOUBORU (atributy sourcemd, sourceread) =====
+// sourcemd   = adresa markdownového souboru na GitHubu nebo GitLabu. Tělo entity
+//              se pak NEUKLÁDÁ do JSONu báze, ale do toho souboru (commit při
+//              autosave). Při načtení báze se tělo načte ze souboru zpátky.
+//              Smazáním atributu se text vrátí do JSONu (zůstane v paměti, tak se
+//              při dalším uložení uloží normálně), soubor v repozitáři zůstane.
+// sourceread = adresa libovolného markdownu (GitHub, GitLab, nebo veřejná URL).
+//              Tělo se jen načítá a je jen ke čtení; do JSONu se neukládá.
+//
+// Jak to drží pohromadě se slučováním: v paměti (`db`) je tělo VŽDY plné. Prázdné
+// je jen v tom, co se posílá do JSONu (`zdrojOrezTela` v `upload()`), a když JSON
+// přijde z GitHubu, doplní se zpátky z paměti souborů (`zdrojDoplnTela`) dřív, než
+// se slučuje. Slučování i zbytek aplikace tak o souborech nic nevědí.
+//
+// Pravidlo, které chrání data: tělo se z JSONu vynechá JEN tehdy, když je jisté,
+// že ho soubor obsahuje (stav 'ok' a text v paměti = text souboru). Ve všech
+// ostatních případech (soubor nejde načíst, zápis selhal, spor) jde tělo do JSONu
+// jako dřív — nic se neztratí, jen se to ohlásí.
+const _zdrojTel = new Map(); // id entity → { klic, rezim, text, sha, stav, chyba, overeno }
+const ZDROJ_OBNOVA_MS = 60000;
+
+function zdrojEntity(e) {
+  if (!e || !e.attributes || isSecuredEntity(e)) return null;
+  const md = e.attributes.sourcemd, rd = e.attributes.sourceread;
+  if (typeof md === 'string' && md.trim()) return { rezim: 'md', raw: md.trim() };
+  if (typeof rd === 'string' && rd.trim()) return { rezim: 'read', raw: rd.trim() };
+  return null;
+}
+function zdrojJenCteni(e) {
+  const z = zdrojEntity(e);
+  return !!(z && z.rezim === 'read');
+}
+
+// Rozklad adresy. GitLab = cokoli s `/-/` (stejně jako glpath). GitHub = adresa
+// github.com / raw.githubusercontent.com nebo zkratka owner/repo/cesta. Jiná
+// adresa http(s) je obecná URL — jen pro sourceread.
+function parseZdrojAdresu(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (jeGitlabCesta(s)) return parseGlPath(s);
+  let m = s.match(/^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+?)(?:[?#].*)?$/i);
+  if (m) return { druh: 'github', owner: m[1], repo: m[2], vetev: decodeURIComponent(m[3]), path: m[4].split('/').map(glDekoduj).join('/') };
+  m = s.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/(?:refs\/heads\/)?([^/]+)\/(.+?)(?:[?#].*)?$/i);
+  if (m) return { druh: 'github', owner: m[1], repo: m[2], vetev: decodeURIComponent(m[3]), path: m[4].split('/').map(glDekoduj).join('/') };
+  if (/^https?:\/\//i.test(s)) return { druh: 'url', url: s };
+  const p = parseGhPath(s);
+  return p ? { druh: 'github', owner: p.owner, repo: p.repo, vetev: '', path: p.path } : null;
+}
+function zdrojPopis(c) {
+  if (!c) return '';
+  if (c.druh === 'gitlab') return glServerTextem(c) + '/' + c.projekt + '/-/' + c.path;
+  if (c.druh === 'github') return c.owner + '/' + c.repo + '/' + c.path;
+  return c.url;
+}
+function zdrojWebUrl(c) {
+  if (!c) return '';
+  if (c.druh === 'url') return c.url;
+  const enc = String(c.path).split('/').map(encodeURIComponent).join('/');
+  if (c.druh === 'gitlab') {
+    const v = c.vetev || _glVetevPamet[c.host + '/' + c.projekt] || 'HEAD';
+    return c.schema + '://' + c.host + '/' + c.projekt.split('/').map(encodeURIComponent).join('/') + '/-/blob/' + encodeURIComponent(v) + '/' + enc;
+  }
+  return 'https://github.com/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo) + '/blob/' + encodeURIComponent(c.vetev || 'HEAD') + '/' + enc;
+}
+function zdrojKlic(z) { return z.rezim + '|' + z.raw; }
+function zdrojGhApiCesta(c) {
+  return '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo) + '/contents/' +
+    c.path.split('/').map(encodeURIComponent).join('/');
+}
+
+// Načte soubor. Vrací { text, sha }, nebo null, když soubor neexistuje (404).
+async function zdrojNactiSoubor(c) {
+  try {
+    if (c.druh === 'github') {
+      const j = await GH._api('GET', zdrojGhApiCesta(c) + (c.vetev ? '?ref=' + encodeURIComponent(c.vetev) : ''));
+      if (!j || Array.isArray(j)) throw new Error('na adrese je složka, ne soubor');
+      let text;
+      if (j.content) text = GH._b64ToUtf8(j.content);
+      else if (j.size === 0) text = '';
+      else {
+        const blob = await GH._api('GET', '/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo) + '/git/blobs/' + j.sha);
+        text = GH._b64ToUtf8(blob.content);
+      }
+      return { text: text, sha: j.sha || null };
+    }
+    if (c.druh === 'gitlab') {
+      const meta = await glMetaSouboru(c, c.path);
+      return { text: new TextDecoder('utf-8').decode(await glBajtySouboru(c, meta)), sha: meta.sha };
+    }
+    let res;
+    try { res = await fetch(c.url, { cache: 'no-store' }); }
+    catch (e) {
+      const err = new Error('server nepovoluje načtení z prohlížeče (CORS), nebo je nedostupný');
+      err.status = 0;
+      throw err;
+    }
+    if (!res.ok) { const err = new Error('server vrátil ' + res.status); err.status = res.status; throw err; }
+    return { text: await res.text(), sha: null };
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
+// Zapíše text do souboru. `ocekavany` = sha/commit verze, ze které vycházíme
+// (null = soubor ještě není). Cizí zápis vrátí chybu se status 409.
+async function zdrojZapisSoubor(c, text, ocekavany, zprava) {
+  const b64 = bytesToBase64(new TextEncoder().encode(text));
+  if (c.druh === 'gitlab') {
+    const r = await glZapisSoubor(c, c.path, b64, zprava, ocekavany);
+    return r.commit.sha;
+  }
+  const body = { message: zprava, content: b64 };
+  if (c.vetev) body.branch = c.vetev;
+  if (ocekavany) body.sha = ocekavany;
+  try {
+    const j = await GH._api('PUT', zdrojGhApiCesta(c), body);
+    return (j && j.content && j.content.sha) || null;
+  } catch (e) {
+    if (e.status === 422) e.status = 409; // soubor mezitím vznikl / změnil se
+    throw e;
+  }
+}
+function zdrojMaToken(c) {
+  if (c.druh === 'gitlab') return !!glToken(c.host);
+  if (c.druh === 'github') return !!GH._ghToken();
+  return true;
+}
+
+// Načte tělo jedné entity ze souboru do paměti. Bezpečné volat kdykoli: text,
+// který uživatel v paměti změnil a ještě není v souboru, nepřepíše.
+async function zdrojNactiEntitu(e, opts) {
+  opts = opts || {};
+  const z = zdrojEntity(e);
+  if (!z) return false;
+  const klic = zdrojKlic(z);
+  let st = _zdrojTel.get(e.id);
+  if (st && st.klic === klic && st.stav === 'nacitam') return false;
+  if (st && st.klic === klic && st.stav === 'ok' && !opts.obnovit) return false;
+  const c = parseZdrojAdresu(z.raw);
+  const novy = !st || st.klic !== klic;
+  if (novy) { st = { klic: klic, rezim: z.rezim }; _zdrojTel.set(e.id, st); }
+  st.overeno = Date.now();
+  if (!c || (z.rezim === 'md' && c.druh === 'url')) {
+    st.stav = 'chyba';
+    st.chyba = z.rezim === 'md'
+      ? 'Neplatná adresa v sourcemd. Očekává se soubor na GitHubu (owner/repo/cesta nebo adresa z github.com) nebo na GitLabu (…/projekt/-/cesta).'
+      : 'Neplatná adresa v sourceread.';
+    return false;
+  }
+  const predchozi = st.stav;
+  st.stav = 'nacitam';
+  try {
+    const r = await zdrojNactiSoubor(c);
+    if (zdrojKlic(zdrojEntity(e) || { rezim: '', raw: '' }) !== klic) return false; // atribut se mezitím změnil
+    st.overeno = Date.now();
+    if (z.rezim === 'read') {
+      if (!r) throw Object.assign(new Error('soubor neexistuje (404)'), { status: 404 });
+      const zmena = e.body !== r.text;
+      e.body = r.text;
+      Object.assign(st, { text: r.text, sha: r.sha, stav: 'ok', chyba: '' });
+      return zmena;
+    }
+    // sourcemd
+    if (!r) {
+      // Soubor ještě není: vznikne při nejbližším uložení s tělem z JSONu.
+      Object.assign(st, { text: null, sha: null, stav: 'novy', chyba: '' });
+      return false;
+    }
+    const telo = e.body || '';
+    if (novy || typeof st.text !== 'string') {
+      // Připojení: prázdné tělo nebo stejné → převezme se soubor. Jinak spor.
+      if (!telo || telo === r.text) {
+        const zmena = telo !== r.text;
+        e.body = r.text;
+        Object.assign(st, { text: r.text, sha: r.sha, stav: 'ok', chyba: '' });
+        return zmena;
+      }
+      Object.assign(st, { text: r.text, sha: r.sha, stav: 'spor',
+        chyba: 'Soubor už existuje a má jiný obsah než text entity.' });
+      return false;
+    }
+    // Spor trvá, dokud si uživatel nevybere (tlačítka v detailu).
+    if (predchozi === 'spor') { Object.assign(st, { souborText: r.text, sha: r.sha, stav: 'spor' }); return false; }
+    // Obnova: soubor se změnil jinde. Převezme se, jen když tu nic neuloženého není.
+    if (r.sha && r.sha === st.sha) { st.stav = 'ok'; return false; }
+    if (telo === st.text || !telo) {
+      const zmena = telo !== r.text;
+      e.body = r.text;
+      Object.assign(st, { text: r.text, sha: r.sha, stav: 'ok', chyba: '' });
+      return zmena;
+    }
+    Object.assign(st, { souborText: r.text, sha: r.sha, stav: 'spor',
+      chyba: 'Soubor se mezitím změnil jinde a text entity je změněný i tady.' });
+    return false;
+  } catch (err) {
+    st.stav = 'chyba';
+    st.chyba = 'Soubor nejde načíst: ' + (err.message || err);
+    debug('Zdroj těla ' + z.raw + ': ' + st.chyba);
+    return false;
+  }
+}
+
+// Doplní těla do dat (JSON z GitHubu, základ pro slučování) z paměti souborů.
+// Jen tam, kde je tělo prázdné a soubor je načtený — nic jiného nemění.
+function zdrojDoplnTela(data) {
+  if (!data || !Array.isArray(data.entities) || !_zdrojTel.size) return data;
+  data.entities.forEach(e => {
+    const st = _zdrojTel.get(e.id);
+    const z = zdrojEntity(e);
+    if (!st || !z || st.klic !== zdrojKlic(z) || st.stav !== 'ok' || typeof st.text !== 'string') return;
+    if (!e.body) e.body = st.text;
+  });
+  return data;
+}
+
+// Ve snímku pro JSON vyprázdní těla, která jsou bezpečně v souboru.
+function zdrojOrezTela(exportData) {
+  if (!exportData || !Array.isArray(exportData.entities)) return exportData;
+  exportData.entities.forEach(x => {
+    const st = _zdrojTel.get(x.id);
+    const z = zdrojEntity(x);
+    if (!st || !z || st.klic !== zdrojKlic(z) || st.stav !== 'ok') return;
+    if (z.rezim === 'read' || (x.body || '') === st.text) x.body = '';
+  });
+  return exportData;
+}
+
+// Před nahráním JSONu: zapíše do souborů změněná těla (a založí nové soubory).
+// Vrací počet chyb; chyba ničemu nevadí, tělo pak zůstane v JSONu.
+async function zdrojUlozTela() {
+  let chyb = 0;
+  for (const e of db.entities) {
+    const z = zdrojEntity(e);
+    if (!z || z.rezim !== 'md') continue;
+    let st = _zdrojTel.get(e.id);
+    if (!st || st.klic !== zdrojKlic(z)) {
+      await zdrojNactiEntitu(e);
+      st = _zdrojTel.get(e.id);
+    }
+    if (!st || (st.stav !== 'ok' && st.stav !== 'novy')) { if (st && st.stav !== 'spor') chyb++; continue; }
+    const telo = e.body || '';
+    if (st.stav === 'ok' && telo === st.text) continue;
+    const c = parseZdrojAdresu(z.raw);
+    if (!zdrojMaToken(c)) {
+      st.stav = 'chyba';
+      st.chyba = c.druh === 'gitlab' ? 'Chybí GitLab token pro server ' + c.host + '.' : 'Chybí GitHub token.';
+      chyb++;
+      continue;
+    }
+    try {
+      const sha = await zdrojZapisSoubor(c, telo, st.stav === 'ok' ? st.sha : null,
+        'PIM: ' + (getDisplayTitleBezpecne(e) || 'entita') + ' → ' + c.path);
+      Object.assign(st, { text: telo, sha: sha, stav: 'ok', chyba: '', overeno: Date.now() });
+    } catch (err) {
+      if (err.status === 409) {
+        st.stav = 'spor';
+        st.chyba = 'Soubor se mezitím změnil jinde. Text entity zůstává uložený v databázi.';
+        try { const r = await zdrojNactiSoubor(c); if (r) { st.souborText = r.text; st.sha = r.sha; } } catch (e2) { /* nic */ }
+      } else {
+        st.stav = 'chyba';
+        st.chyba = 'Zápis do souboru selhal: ' + (err.message || err);
+        chyb++;
+      }
+    }
+  }
+  return chyb;
+}
+
+// Po načtení báze: načte těla všech entit se sourcemd / sourceread.
+let _zdrojNacitaniBezi = null;
+async function zdrojNactiVse() {
+  if (_zdrojNacitaniBezi) return _zdrojNacitaniBezi;
+  _zdrojNacitaniBezi = (async () => {
+    const ent = db.entities.filter(e => zdrojEntity(e));
+    if (!ent.length) return;
+    let zmena = false, chyb = 0;
+    for (const e of ent) {
+      if (await zdrojNactiEntitu(e)) zmena = true;
+      const st = _zdrojTel.get(e.id);
+      if (st && (st.stav === 'chyba' || st.stav === 'spor')) chyb++;
+    }
+    zdrojDoplnTela(ghZaklad());
+    if (chyb) statusMsg('Texty ze souborů: ' + chyb + ' z ' + ent.length + ' se nepodařilo načíst nebo jsou ve sporu. Podrobnosti jsou v detailu entity.');
+    if (zmena && !zdrojEditaceBezi()) render();
+  })();
+  try { await _zdrojNacitaniBezi; } finally { _zdrojNacitaniBezi = null; }
+}
+function zdrojEditaceBezi() {
+  return state.view === 'detail' && state.detailMode === 'edit';
+}
+
+// Při otevření detailu: přinejhorším jednou za minutu ověří, jestli se soubor nezměnil jinde.
+function zdrojObnovVDetailu(e) {
+  const z = zdrojEntity(e);
+  if (!z) return;
+  const st = _zdrojTel.get(e.id);
+  if (st && st.klic === zdrojKlic(z) && (st.stav === 'nacitam' || (st.overeno && Date.now() - st.overeno < ZDROJ_OBNOVA_MS))) return;
+  zdrojNactiEntitu(e, { obnovit: true }).then(zmena => {
+    if (state.view === 'detail' && state.detailId === e.id && state.detailMode === 'read') {
+      const st2 = _zdrojTel.get(e.id);
+      if (zmena || (st2 && st2.stav !== 'ok')) render();
+    }
+  });
+}
+
+// Řádek nad obsahem v detailu: odkud text je, v jakém je stavu, a u sporu volba.
+function zdrojInfoHtml(e) {
+  const z = zdrojEntity(e);
+  if (!z) return '';
+  const c = parseZdrojAdresu(z.raw);
+  const st = _zdrojTel.get(e.id);
+  const aktualni = st && st.klic === zdrojKlic(z);
+  const popis = c ? zdrojPopis(c) : z.raw;
+  let h = '<section class="secured-notice zdroj-tela" aria-label="Zdroj textu">' +
+    '<p>📄 <strong>' + (z.rezim === 'read' ? 'Text ze souboru, jen ke čtení:' : 'Text se ukládá do souboru:') + '</strong> ' +
+    (c ? '<a href="' + escapeHtml(zdrojWebUrl(c)) + '" target="_blank" rel="noopener">' + escapeHtml(popis) + '</a>' : escapeHtml(popis)) + '</p>';
+  if (!aktualni || st.stav === 'nacitam') h += '<p>Načítám text ze souboru…</p>';
+  else if (st.stav === 'novy') h += '<p>Soubor zatím neexistuje, vznikne při nejbližším uložení.</p>';
+  else if (st.stav === 'chyba') h += '<p><strong>Problém:</strong> ' + escapeHtml(st.chyba || '') + ' Text zůstává uložený v databázi.</p>' +
+    '<div class="btn-group"><button type="button" id="zdroj-znovu">↻ Načíst znovu</button></div>';
+  else if (st.stav === 'spor') h += '<p><strong>Spor:</strong> ' + escapeHtml(st.chyba || '') + ' Text entity zůstává uložený v databázi, dokud nevyberete.</p>' +
+    '<div class="btn-group">' +
+      '<button type="button" id="zdroj-prevzit">Převzít text ze souboru</button>' +
+      '<button type="button" id="zdroj-prepsat">Přepsat soubor textem entity</button>' +
+    '</div>';
+  return h + '</section>';
+}
+function zdrojPripojOvladani(e) {
+  const b1 = document.getElementById('zdroj-znovu');
+  if (b1) b1.onclick = async () => {
+    _zdrojTel.delete(e.id);
+    toast('Načítám text ze souboru…', 20000, { neohlasovat: true });
+    await zdrojNactiEntitu(e);
+    const st2 = _zdrojTel.get(e.id);
+    toast(st2 && st2.stav === 'ok' ? 'Text načten ze souboru.' : 'Text se načíst nepodařilo.', 4000);
+    render();
+  };
+  const b2 = document.getElementById('zdroj-prevzit');
+  if (b2) b2.onclick = () => {
+    confirmDialog('Nahradit text entity obsahem souboru? Současný text entity se ztratí.', async () => {
+      const st = _zdrojTel.get(e.id);
+      const c = parseZdrojAdresu((zdrojEntity(e) || {}).raw);
+      try {
+        const r = c ? await zdrojNactiSoubor(c) : null;
+        if (!r) throw new Error('soubor neexistuje');
+        e.body = r.text;
+        Object.assign(st, { text: r.text, sha: r.sha, stav: 'ok', chyba: '', overeno: Date.now() });
+        delete st.souborText;
+        e.updated_at = nowIso();
+        save();
+        render();
+        toast('Text převzat ze souboru.', 4000);
+      } catch (err) { alertMsg('Převzetí selhalo: ' + (err.message || err)); }
+    });
+  };
+  const b3 = document.getElementById('zdroj-prepsat');
+  if (b3) b3.onclick = () => {
+    confirmDialog('Přepsat soubor v repozitáři textem entity? Současný obsah souboru se nahradí.', async () => {
+      const st = _zdrojTel.get(e.id);
+      const c = parseZdrojAdresu((zdrojEntity(e) || {}).raw);
+      try {
+        if (!c || !zdrojMaToken(c)) throw new Error('chybí token');
+        const akt = await zdrojNactiSoubor(c);
+        const sha = await zdrojZapisSoubor(c, e.body || '', akt ? akt.sha : null,
+          'PIM: ' + (getDisplayTitleBezpecne(e) || 'entita') + ' → ' + c.path);
+        Object.assign(st, { text: e.body || '', sha: sha, stav: 'ok', chyba: '', overeno: Date.now() });
+        delete st.souborText;
+        save();
+        render();
+        toast('Soubor přepsán textem entity.', 4000);
+      } catch (err) { alertMsg('Zápis do souboru selhal: ' + (err.message || err)); }
+    });
+  };
+}
+
 // Export entity v Markdownu — přesně to, co by stáhlo „📥 Stáhnout MD".
 function exportEntityMarkdownBase64(entity, selection) {
   const md = prepisWikiOdkazyVMarkdownu(renderEntityAsMarkdown(buildEntityExportModel(entity, selection)));

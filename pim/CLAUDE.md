@@ -614,6 +614,28 @@ a `glexportpath`: v dialogu Export / tisk přidají tlačítka **☁ Uložit MD 
 i s volbami z dialogu, přes společnou `pushToGhPath`. Druhou kopii skládání exportu nepiš.
 Jen v aplikaci. Hlídá to `pim/testy/export-do-repozitare.mjs`.
 
+## Tělo ze souboru: `sourcemd` / `sourceread`
+
+Blok `TĚLO ENTITY ZE SOUBORU` (před `exportEntityMarkdownBase64`). **V paměti (`db`) je tělo
+vždy plné** — zbytek aplikace o souborech neví. Prázdné je jen v JSONu, který odchází:
+
+- `upload()`: nejdřív `zdrojUlozTela()` (commit změněných těl, založení nových souborů),
+  pak `zdrojOrezTela(exportData)` v `pripravObsah`, a základ se bere přes
+  `ghZakladPrevezmi(zdrojDoplnTela(odeslano))`.
+- Co přijde z GitHubu (`downloadAndLoad`, `slucSVzdalenym` → `jejich`), projde
+  `zdrojDoplnTela()` **dřív, než se slučuje** — jinak by prázdné tělo vypadalo jako smazání.
+- Po `downloadAndLoad` běží `zdrojNactiVse()` na pozadí; detail volá `zdrojObnovVDetailu()`
+  (nejvýš jednou za `ZDROJ_OBNOVA_MS`).
+
+Stav je v `_zdrojTel` (id → `{klic, text, sha, stav}`), mimo data. **Tělo se z JSONu vynechá
+jen ve stavu `ok` a jen když se text v paměti rovná textu souboru** (u `sourceread` stačí
+`ok`). Chyba, spor nebo nový soubor = tělo jde do JSONu jako dřív. Tohle pravidlo neohýbej:
+je to jediné, co brání tichému zmizení textu. Spor (soubor změněn jinde i tady) nikdy nic
+nepřepíše sám, rozhoduje uživatel tlačítky v detailu.
+
+`sourceread` je jen ke čtení: textarea `readonly`, `mdZapisZdroj` zápis do těla odmítne.
+Hlídá to `pim/testy/zdroj-tela.mjs` (simulovaný GitHub, GitLab i obecný web).
+
 ## Složené atributy v exportu: jedno pravidlo „má hodnotu"
 
 Složený atribut (`composed`, `composed_md`) se neukládá, vyhodnocuje se ze vzorce.

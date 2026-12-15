@@ -1558,6 +1558,40 @@ The token is picked by server from the **GitLab tokens** section, and **it does 
 
 The attributes are independent: an entity can have any of them or all at once — each button saves a different file to a different location.
 
+### Entity text in a file — `sourcemd`, `sourceread`
+
+An entity's text (body) does not have to be stored in the database. Add one of these attributes to the entity:
+
+| Attribute | What it does |
+|---|---|
+| `sourcemd` | The entity text is **stored in a Markdown file** on GitHub or GitLab instead of the database. You edit it in PIM as usual (editor, revisions, spell checker, AI), and the file can be edited elsewhere too, e.g. in VS Code. |
+| `sourceread` | The entity text is **only loaded** from any Markdown file — GitHub, GitLab or any public address. It is read-only. |
+
+**The value** is the file's address. PIM works out the provider and the token from it:
+
+- GitHub: the short form `owner/repo/path/file.md` (the repository's default branch) or the file's browser address, e.g. `https://github.com/egdilna/nastroje/blob/main/pim/README.md` (the branch is taken from it). `raw.githubusercontent.com` works too.
+- GitLab: the same form as `glpath` — anything with `/-/`, e.g. `https://git.company.com/team/docs/-/blob/main/guide.md`. The token is taken per server from GitLab tokens.
+- `sourceread` only: any other `https://…` address is fetched as a public file without a token.
+
+**How `sourcemd` behaves:**
+
+- **Moving text into a file.** Fill in `sourcemd` on an entity that already has text and save. On the next save to GitHub / GitLab the file is created with the entity text and the text leaves the database. From then on it comes from the file.
+- **Attaching an existing file.** If the entity text is empty (or the same as the file), it takes over the file content. If the text differs, nothing is overwritten and the entity detail reports a **conflict** with the choice **Take text from file** or **Overwrite file with entity text**.
+- **Saving.** Changed text is committed to the file together with the automatic database save. The file receives exactly what is in the editor, including `{{include:…}}`, statuses and other PIM commands — they are evaluated only when displayed, as before.
+- **File changed elsewhere.** If the file was changed elsewhere and you have not changed the text in PIM, PIM takes the new version (checked when the detail opens, at most once a minute). If both changed, nothing is overwritten, a conflict is reported and your text stays in the database until you choose.
+- **Moving text back to the database.** Delete the `sourcemd` attribute and save. The text is saved back to the database; the file in the repository stays as it is.
+
+**How `sourceread` behaves:** the text is loaded when the database loads and when the detail opens (at most once a minute). In edit mode the text field is read-only and tasks in it cannot be ticked. The text is not saved to the database. If an entity has both `sourcemd` and `sourceread`, `sourcemd` wins.
+
+**Data safety.** Text is left out of the database **only when it is certain to be in the file**. If the file cannot be read or written (missing token, network, file does not exist), the text stays in the database as before and the entity detail says what happened above the content, with a **↻ Load again** button. Such an entity always shows a line with a link to the file above its content.
+
+Some limits:
+
+- The attributes do not apply to encrypted entities (Secured aspect).
+- Some websites do not let a browser fetch their files from another page (CORS). GitHub, GitLab and most static sites allow it; elsewhere loading fails and the detail reports it.
+- A self-hosted GitLab server must allow browser access, as with `glpath`.
+- Exports, the offline viewer and packages contain the entity text normally, because they work with what is loaded in the app.
+
 ### Wiki links in exports: bold title, aspects in italics
 
 Output you send to someone else contains **no internal links**: no wiki link

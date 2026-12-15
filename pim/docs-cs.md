@@ -1545,6 +1545,40 @@ Token se bere podle serveru ze sekce **GitLab tokeny** a **nezáleží na tom, k
 
 Atributy jsou nezávislé: entita může mít kterýkoli z nich i všechny najednou — každým tlačítkem se uloží jiný soubor na jiné místo.
 
+### Text entity v souboru — `sourcemd`, `sourceread`
+
+Text (tělo) entity nemusí být uložený v databázi. Stačí entitě přidat jeden z těchto atributů:
+
+| Atribut | Co dělá |
+|---|---|
+| `sourcemd` | Text entity se **ukládá do markdownového souboru** na GitHubu nebo GitLabu, ne do databáze. Upravuje se v PIMu jako obvykle (editor, revize, korektor, umělá inteligence) a soubor jde zároveň upravovat jinde, třeba ve VS Code. |
+| `sourceread` | Text entity se **jen načítá** z libovolného markdownu — z GitHubu, GitLabu nebo z jakékoli veřejné adresy. Je jen ke čtení. |
+
+**Hodnota** je adresa souboru. Poskytovatele i token PIM pozná z adresy sám:
+
+- GitHub: zkratka `owner/repo/cesta/soubor.md` (výchozí větev repozitáře) nebo rovnou adresa souboru z prohlížeče, např. `https://github.com/egdilna/nastroje/blob/main/pim/README.md` (vezme se z ní i větev). Funguje i `raw.githubusercontent.com`.
+- GitLab: stejný tvar jako u `glpath` — cokoli s `/-/`, např. `https://git.firma.cz/tym/docs/-/blob/main/navod.md`. Token se bere podle serveru ze sekce GitLab tokeny.
+- Jen u `sourceread`: jakákoli jiná adresa `https://…` se stáhne jako veřejný soubor bez tokenu.
+
+**Jak se chová `sourcemd`:**
+
+- **Přepnutí textu do souboru.** Vyplňte `sourcemd` u entity, která už text má, a uložte. Při nejbližším uložení na GitHub / GitLab vznikne soubor s textem entity a z databáze text zmizí. Od té chvíle se bere ze souboru.
+- **Připojení existujícího souboru.** Má-li entita text prázdný (nebo stejný jako soubor), převezme obsah souboru. Má-li jiný text, nic se nepřepíše a detail entity ohlásí **spor** s volbou **Převzít text ze souboru** nebo **Přepsat soubor textem entity**.
+- **Ukládání.** Změněný text se zapíše do souboru commitem spolu s automatickým uložením databáze. Do souboru jde přesně to, co je v editoru, včetně `{{include:…}}`, statusů a dalších příkazů PIMu — ty se vyhodnocují až při zobrazení, stejně jako dřív.
+- **Změna souboru jinde.** Když soubor mezitím upravíte jinde a v PIMu jste text neměnili, PIM novou verzi převezme (ověřuje to při otevření detailu, nejvýš jednou za minutu). Když jste změnili obojí, nic se nepřepíše, ohlásí se spor a váš text zůstane v databázi, dokud nevyberete.
+- **Vrácení textu do databáze.** Smažte atribut `sourcemd` a uložte. Text se uloží zpátky do databáze; soubor v repozitáři zůstane, jak je.
+
+**Jak se chová `sourceread`:** text se načte při načtení databáze a při otevření detailu (nejvýš jednou za minutu). V editaci je pole s textem jen ke čtení a nejde v něm ani odškrtávat úkoly. Do databáze se text neukládá. Když je u entity vyplněný `sourcemd` i `sourceread`, platí `sourcemd`.
+
+**Bezpečnost dat.** Z databáze se text vynechá **jen tehdy, když je jisté, že je v souboru**. Když soubor nejde načíst nebo zapsat (chybí token, síť, soubor neexistuje), text zůstane uložený v databázi jako dřív a detail entity nad obsahem napíše, co se stalo, s tlačítkem **↻ Načíst znovu**. Nad obsahem je u takové entity vždy řádek s odkazem na soubor.
+
+Pár omezení:
+
+- U zašifrovaných entit (aspekt Zabezpečené) se atributy neuplatní.
+- Některé weby prohlížeči nedovolí stáhnout soubor z cizí stránky (CORS). GitHub, GitLab i většina statických webů to dovolují; u ostatních načtení selže a detail to ohlásí.
+- Vlastní GitLab server musí povolovat přístup z prohlížeče, stejně jako u `glpath`.
+- Exporty, offline prohlížeč i balíčky obsahují text entity normálně, protože pracují s tím, co je načtené v aplikaci.
+
 ### Wiki odkazy v exportu: tučný název, aspekty kurzívou
 
 Výstupy, které posíláte někomu jinému, **neobsahují interní odkazy**: wiki odkaz
