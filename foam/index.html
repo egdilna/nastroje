@@ -473,7 +473,12 @@ const S = {
   ukladani: false
 };
 const KLIC_NASTAVENI = 'foamweb_nastaveni';
-const KLIC_TOKEN = 'foamweb_token';
+// Tokeny se sdílejí s PIM (stejná doména, stejné úložiště prohlížeče):
+// GitHub token v 'pim_gh_token', GitLab tokeny jako mapa server → token v 'pim_gl_tokens'.
+const KLIC_TOKEN = 'pim_gh_token';
+const KLIC_GL_TOKENY = 'pim_gl_tokens';
+const KLIC_TOKEN_STARY = 'foamweb_token';
+const GL_VYCHOZI_SERVER = 'gitlab.com';
 const KLIC_SBALENE = 'foamweb_sbalene';
 const SLOZKA_SABLON = '.foam/templates';
 const SLOZKA_DOTAZU = '.foam/queries';
@@ -1152,15 +1157,66 @@ function chytreSlozky() {
 }
 
 // =====================================================================
-// GitHub: načtení celého repozitáře (strom + bloby), zápis více souborů
-// jedním commitem přes Git Data API (bez omezení 1 MB), pojistka proti
-// přepsání (porovnání sha každého měněného souboru) a historie souboru.
+// Repozitář na GitHubu nebo GitLabu: načtení celého stromu a obsahu,
+// zápis více souborů jedním commitem (GitHub: Git Data API bez omezení 1 MB,
+// GitLab: Commits API s last_commit_id), pojistka proti přepsání (porovnání
+// sha každého měněného souboru) a historie souboru.
 // =====================================================================
 const GH_API = 'https://api.github.com';
-function token() { try { return localStorage.getItem(KLIC_TOKEN) || ''; } catch (e) { return ''; } }
+const jeGitlab = () => S.nastaveni.poskytovatel === 'gitlab';
+function ghToken() { try { return localStorage.getItem(KLIC_TOKEN) || ''; } catch (e) { return ''; } }
+function nastavGhToken(t) { try { if (t) localStorage.setItem(KLIC_TOKEN, t); else localStorage.removeItem(KLIC_TOKEN); } catch (e) { ladeni('Token nejde uložit: ' + e.message); } }
+// --- GitLab: server a tokeny (stejně jako PIM) ---
+function glRozlozServer(raw) {
+  let s = String(raw || '').trim(), schema = 'https';
+  const m = s.match(/^(https?):\/\//i);
+  if (m) { schema = m[1].toLowerCase(); s = s.slice(m[0].length); }
+  s = s.replace(/[\/?#].*$/, '').toLowerCase();
+  return { schema, host: s || GL_VYCHOZI_SERVER };
+}
+function glServerTextem(c) { return (c.schema === 'http' ? 'http://' : '') + c.host; }
+function glTokeny() {
+  try { const o = JSON.parse(localStorage.getItem(KLIC_GL_TOKENY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+  catch (e) { return {}; }
+}
+function glToken(server) { return glTokeny()[glRozlozServer(server).host] || ''; }
+function nastavGlToken(server, t) {
+  const h = glRozlozServer(server).host;
+  if (!h) return;
+  const o = glTokeny();
+  if (t) o[h] = t; else delete o[h];
+  try { if (Object.keys(o).length) localStorage.setItem(KLIC_GL_TOKENY, JSON.stringify(o)); else localStorage.removeItem(KLIC_GL_TOKENY); }
+  catch (e) { ladeni('Token nejde uložit: ' + e.message); }
+}
+// token pro nastavený repozitář
+function token() { return jeGitlab() ? glToken(S.nastaveni.server) : ghToken(); }
+function glZaklad() {
+  const s = glRozlozServer(S.nastaveni.server);
+  return s.schema + '://' + s.host + '/api/v4/projects/' + encodeURIComponent(S.nastaveni.owner + '/' + S.nastaveni.repo);
+}
+async function gl(metoda, cesta, telo, jak) {
+  const hlavicky = { 'Accept': 'application/json' };
+  const tk = token();
+  if (tk) hlavicky['PRIVATE-TOKEN'] = tk;
+  if (telo) hlavicky['Content-Type'] = 'application/json';
+  let res;
+  try { res = await fetch(glZaklad() + cesta, { method: metoda, headers: hlavicky, cache: 'no-store', body: telo ? JSON.stringify(telo) : undefined }); }
+  catch (e) { const err = new Error('GitLab server ' + glRozlozServer(S.nastaveni.server).host + ' je nedostupný (síť, nebo nepovoluje přístup z prohlížeče – CORS).'); err.status = 0; throw err; }
+  if (!res.ok) {
+    let zprava = res.statusText;
+    try { const j = await res.json(); let z = j.message || j.error; if (z && typeof z !== 'string') z = JSON.stringify(z); if (z) zprava = z; } catch (e) { /* nic */ }
+    const err = new Error('GitLab ' + res.status + ': ' + zprava);
+    err.status = res.status;
+    throw err;
+  }
+  if (jak === 'res') return res;
+  if (jak === 'text') return new TextDecoder('utf-8').decode(await res.arrayBuffer());
+  return res.json();
+}
+const glSoubor = c => '/repository/files/' + encodeURIComponent(c);
 async function gh(metoda, cesta, telo) {
   const hlavicky = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  const tk = token();
+  const tk = ghToken();
   if (tk) hlavicky.Authorization = 'Bearer ' + tk;
   if (telo) hlavicky['Content-Type'] = 'application/json';
   let url = GH_API + cesta;
@@ -1179,7 +1235,8 @@ async function gh(metoda, cesta, telo) {
   return res.json();
 }
 const repoCesta = () => '/repos/' + encodeURIComponent(S.nastaveni.owner) + '/' + encodeURIComponent(S.nastaveni.repo);
-const vetev = () => S.nastaveni.vetev || 'main';
+const vetev = () => S.nastaveni.vetev || S._vychoziVetev || 'main';
+const nazevRepa = () => (jeGitlab() ? glRozlozServer(S.nastaveni.server).host + '/' : '') + S.nastaveni.owner + '/' + S.nastaveni.repo;
 // relativní cesta (vůči složce poznámek) ↔ cesta v repozitáři
 const koren = () => (S.nastaveni.slozka || '').replace(/^\/+|\/+$/g, '');
 const doRepa = c => koren() ? koren() + '/' + c : c;
@@ -1216,8 +1273,9 @@ async function idb(store, metoda, klic, hodnota) {
 async function nactiBlob(sha) {
   const z = await idb('bloby', 'get', sha);
   if (typeof z === 'string') return z;
-  const j = await gh('GET', repoCesta() + '/git/blobs/' + sha);
-  const text = base64DoTextu(j.content);
+  let text;
+  if (jeGitlab()) text = await gl('GET', '/repository/blobs/' + sha + '/raw', null, 'text');
+  else text = base64DoTextu((await gh('GET', repoCesta() + '/git/blobs/' + sha)).content);
   idb('bloby', 'put', sha, text);
   return text;
 }
@@ -1229,15 +1287,34 @@ function chcemeSoubor(rel) {
   return false;
 }
 let S_strom = new Map(); // rel. cesta → sha (všechny soubory, i obrázky)
+// Strom repozitáře: { hlava, polozky: [{ path, sha, type: 'blob' }] } (cesty od kořene repozitáře)
+async function nactiStrom() {
+  if (jeGitlab()) {
+    if (!S.nastaveni.vetev && !S._vychoziVetev) S._vychoziVetev = (await gl('GET', '')).default_branch || 'main';
+    const vet = await gl('GET', '/repository/branches/' + encodeURIComponent(vetev()));
+    const polozky = [];
+    for (let strana = 1; strana < 1000; strana++) {
+      const res = await gl('GET', '/repository/tree?recursive=true&per_page=100&page=' + strana + '&ref=' + encodeURIComponent(vetev()) + (koren() ? '&path=' + encodeURIComponent(koren()) : ''), null, 'res');
+      const j = await res.json();
+      j.forEach(e => polozky.push({ path: e.path, sha: e.id, type: e.type }));
+      const dalsi = res.headers.get('x-next-page');
+      if (dalsi === '' || (dalsi == null && j.length < 100) || !j.length) break;
+    }
+    return { hlava: vet.commit.id, polozky };
+  }
+  const ref = await gh('GET', repoCesta() + '/git/ref/heads/' + encodeURIComponent(vetev()));
+  const commit = await gh('GET', repoCesta() + '/git/commits/' + ref.object.sha);
+  const strom = await gh('GET', repoCesta() + '/git/trees/' + commit.tree.sha + '?recursive=1');
+  if (strom.truncated) ladeni('Upozornění: strom repozitáře je zkrácený (příliš mnoho souborů).');
+  return { hlava: ref.object.sha, polozky: strom.tree };
+}
 async function nactiRepozitar() {
   if (!jeNastaveno()) { zobrazUvod(); return; }
   S.nacitani = true;
-  stav('Načítám repozitář ' + S.nastaveni.owner + '/' + S.nastaveni.repo + '…');
+  stav('Načítám repozitář ' + nazevRepa() + '…');
   try {
-    const ref = await gh('GET', repoCesta() + '/git/ref/heads/' + encodeURIComponent(vetev()));
-    const commit = await gh('GET', repoCesta() + '/git/commits/' + ref.object.sha);
-    const strom = await gh('GET', repoCesta() + '/git/trees/' + commit.tree.sha + '?recursive=1');
-    if (strom.truncated) ladeni('Upozornění: strom repozitáře je zkrácený (příliš mnoho souborů).');
+    const { hlava, polozky: stromPolozky } = await nactiStrom();
+    const strom = { tree: stromPolozky };
     const nove = new Map();
     S_strom = new Map();
     const chci = [];
@@ -1261,13 +1338,13 @@ async function nactiRepozitar() {
     }
     await Promise.all(Array.from({ length: Math.min(6, chci.length || 1) }, pracovnik));
     S.soubory = nove;
-    S.hlava = ref.object.sha;
+    S.hlava = hlava;
     S.nacteno = true;
     nactiVscode();
     prebudujIndex();
     const obnoveno = await obnovKoncepty();
-    stav('Načteno: ' + S.poznamky.size + ' poznámek z ' + S.nastaveni.owner + '/' + S.nastaveni.repo + (koren() ? '/' + koren() : '') + '.' + (obnoveno ? ' Obnoveno neuložených změn: ' + obnoveno + '.' : ''));
-    ladeni('Načteno ' + chci.length + ' souborů, hlava ' + S.hlava.slice(0, 8));
+    stav('Načteno: ' + S.poznamky.size + ' poznámek z ' + nazevRepa() + (koren() ? '/' + koren() : '') + '.' + (obnoveno ? ' Obnoveno neuložených změn: ' + obnoveno + '.' : ''));
+    ladeni('Načteno ' + chci.length + ' souborů, hlava ' + String(S.hlava).slice(0, 8));
     return true;
   } catch (e) {
     S.nacteno = false;
@@ -1289,7 +1366,7 @@ function nactiVscode() {
 function nastaveniVscode(klic, vychozi) { return S.vscode && S.vscode[klic] !== undefined ? S.vscode[klic] : vychozi; }
 
 // --- neuložené změny (koncepty) přežijí zavření okna ---
-const klicKonceptu = rel => S.nastaveni.owner + '/' + S.nastaveni.repo + '@' + vetev() + ':' + doRepa(rel);
+const klicKonceptu = rel => nazevRepa() + '@' + vetev() + ':' + doRepa(rel);
 function ulozKoncept(rel) {
   const f = S.soubory.get(rel);
   if (!f) return;
@@ -1299,7 +1376,7 @@ function smazKoncept(rel) { idb('koncepty', 'delete', klicKonceptu(rel)); }
 async function obnovKoncepty() {
   const klice = await idb('koncepty', 'getAllKeys');
   if (!Array.isArray(klice)) return 0;
-  const prefix = S.nastaveni.owner + '/' + S.nastaveni.repo + '@' + vetev() + ':';
+  const prefix = nazevRepa() + '@' + vetev() + ':';
   let n = 0;
   for (const k of klice) {
     if (!String(k).startsWith(prefix)) continue;
@@ -1335,11 +1412,14 @@ async function ulozZmeny(opts) {
   opts = opts || {};
   if (S.ukladani) return false;
   if (!S.nacteno) { stav('Ukládání zastaveno: repozitář nebyl v tomto okně načten, uložením by se mohla přepsat data.'); ohlas('Nelze uložit, repozitář není načtený.'); return false; }
-  if (!token()) { stav('Pro ukládání chybí GitHub token (Nastavení).'); ohlas('Chybí token.'); return false; }
+  if (!token()) { stav('Pro ukládání chybí ' + (jeGitlab() ? 'GitLab token pro server ' + glRozlozServer(S.nastaveni.server).host : 'GitHub token') + ' (Nastavení).'); ohlas('Chybí token.'); return false; }
   const zmeny = opts.jen || zmeneneSoubory();
   if (!zmeny.length) { if (!opts.tiche) ohlas('Není co ukládat.'); return true; }
   S.ukladani = true;
   stav('Ukládám ' + zmeny.length + ' souborů…');
+  if (jeGitlab()) { try { return await ulozZmenyGitlab(zmeny, opts); } catch (e) {
+    stav('Uložení selhalo: ' + e.message + ' Změny zůstávají v prohlížeči a uloží se příště.'); ohlas('Uložení selhalo.'); ladeni('Uložení selhalo: ' + e.message); return false;
+  } finally { S.ukladani = false; aktualizujTlacitkoUlozit(); } }
   try {
     for (let pokus = 1; pokus <= 3; pokus++) {
       const ref = await gh('GET', repoCesta() + '/git/ref/heads/' + encodeURIComponent(vetev()));
@@ -1392,6 +1472,49 @@ async function ulozZmeny(opts) {
     aktualizujTlacitkoUlozit();
   }
 }
+// GitLab: jeden commit s více akcemi. Ochrana proti přepsání: blob_id souboru
+// v repozitáři musí odpovídat tomu, z čeho vycházíme, a každá akce nese
+// last_commit_id – GitLab cizí zápis mezi kontrolou a commitem odmítne.
+async function ulozZmenyGitlab(zmeny, opts) {
+  for (let pokus = 1; pokus <= 3; pokus++) {
+    const akce = [], zapsane = [], spory = [];
+    for (const rel of zmeny) {
+      const f = S.soubory.get(rel);
+      if (!f) continue;
+      let meta = null;
+      try { meta = await gl('GET', glSoubor(doRepa(rel)) + '?ref=' + encodeURIComponent(vetev())); }
+      catch (e) { if (e.status !== 404) throw e; }
+      const skutecna = meta ? meta.blob_id : null;
+      const ocekavana = f.sha || null;
+      if (skutecna !== ocekavana && !(f.prepsat && f.prepsat === skutecna)) { spory.push({ rel, skutecna }); continue; }
+      if (f.smazat) { if (meta) akce.push({ action: 'delete', file_path: doRepa(rel), last_commit_id: meta.last_commit_id }); }
+      else if (meta) akce.push({ action: 'update', file_path: doRepa(rel), content: textDoBase64(f.text), encoding: 'base64', last_commit_id: meta.last_commit_id });
+      else akce.push({ action: 'create', file_path: doRepa(rel), content: textDoBase64(f.text), encoding: 'base64' });
+      zapsane.push(rel);
+    }
+    spory.forEach(x => { S.spory.set(x.rel, { vzdalenaSha: x.skutecna }); });
+    if (akce.length) {
+      try {
+        const j = await gl('POST', '/repository/commits', { branch: vetev(), commit_message: opts.zprava || ('Foam: ' + (zapsane.length === 1 ? zapsane[0] : zapsane.length + ' souborů')), actions: akce });
+        S.hlava = j.id;
+      } catch (e) {
+        if (e.status === 400 && pokus < 3) { ladeni('GitLab odmítl commit (souběh?), zkouším znovu (' + pokus + ').'); continue; }
+        throw e;
+      }
+      // nové blob_id zapsaných souborů
+      for (const rel of zapsane) {
+        const f = S.soubory.get(rel);
+        if (!f || f.smazat) continue;
+        try { f._novaSha = (await gl('GET', glSoubor(doRepa(rel)) + '?ref=' + encodeURIComponent(vetev()))).blob_id; }
+        catch (e) { ladeni('Nové blob_id ' + rel + ' nejde zjistit: ' + e.message); }
+      }
+    }
+    zapsane.forEach(rel => dokonciZapis(rel));
+    hlasVysledek(zapsane.length, spory);
+    return !spory.length;
+  }
+  return false;
+}
 function dokonciZapis(rel) {
   const f = S.soubory.get(rel);
   if (!f) return;
@@ -1436,9 +1559,14 @@ async function vyresSpor(rel, jak) {
 }
 // Historie souboru (commity, které se ho dotkly)
 async function historieSouboru(rel) {
+  if (jeGitlab()) {
+    const l = await gl('GET', '/repository/commits?ref_name=' + encodeURIComponent(vetev()) + '&path=' + encodeURIComponent(doRepa(rel)) + '&per_page=50');
+    return l.map(c => ({ sha: c.id, commit: { message: c.message || c.title || '', author: { name: c.author_name || '', date: c.authored_date || c.created_at } } }));
+  }
   return gh('GET', repoCesta() + '/commits?sha=' + encodeURIComponent(vetev()) + '&path=' + encodeURIComponent(doRepa(rel)) + '&per_page=50');
 }
 async function verzeSouboru(rel, commitSha) {
+  if (jeGitlab()) return gl('GET', glSoubor(doRepa(rel)) + '/raw?ref=' + encodeURIComponent(commitSha), null, 'text');
   const j = await gh('GET', repoCesta() + '/contents/' + doRepa(rel).split('/').map(encodeURIComponent).join('/') + '?ref=' + commitSha);
   if (j.content) return base64DoTextu(j.content);
   return nactiBlob(j.sha); // nad 1 MB obsah nepřijde
@@ -1451,10 +1579,15 @@ async function nactiObrazky(kde) {
     const sha = S_strom.get(rel);
     if (!sha) continue;
     try {
-      const j = await gh('GET', repoCesta() + '/git/blobs/' + sha);
       const pripona = rel.split('.').pop().toLowerCase();
       const typ = pripona === 'svg' ? 'image/svg+xml' : pripona === 'jpg' ? 'image/jpeg' : 'image/' + pripona;
-      img.src = 'data:' + typ + ';base64,' + String(j.content).replace(/\s+/g, '');
+      let b64;
+      if (jeGitlab()) {
+        const bajty = new Uint8Array(await (await gl('GET', '/repository/blobs/' + sha + '/raw', null, 'res')).arrayBuffer());
+        let bin = ''; for (let i = 0; i < bajty.length; i += 0x8000) bin += String.fromCharCode.apply(null, bajty.subarray(i, i + 0x8000));
+        b64 = btoa(bin);
+      } else b64 = String((await gh('GET', repoCesta() + '/git/blobs/' + sha)).content).replace(/\s+/g, '');
+      img.src = 'data:' + typ + ';base64,' + b64;
     } catch (e) { ladeni('Obrázek ' + rel + ' nejde načíst: ' + e.message); }
   }
 }
@@ -1468,6 +1601,12 @@ const panelEl = () => document.getElementById('panel');
 
 function nactiNastaveni() {
   try { S.nastaveni = JSON.parse(localStorage.getItem(KLIC_NASTAVENI) || '{}') || {}; } catch (e) { S.nastaveni = {}; }
+  if (!S.nastaveni.poskytovatel) S.nastaveni.poskytovatel = 'github';
+  // dřívější vlastní token Foamu převést do společného úložiště s PIM
+  try {
+    const stary = localStorage.getItem(KLIC_TOKEN_STARY);
+    if (stary) { if (!ghToken()) nastavGhToken(stary); localStorage.removeItem(KLIC_TOKEN_STARY); }
+  } catch (e) { /* nic */ }
   if (S.nastaveni.autoUlozit === undefined) S.nastaveni.autoUlozit = true;
   try { S.sbalene = new Set(JSON.parse(localStorage.getItem(KLIC_SBALENE) || '[]')); } catch (e) { S.sbalene = new Set(); }
 }
@@ -1695,15 +1834,15 @@ function zobrazUvod(fokus) {
   const el = obsahEl();
   S.otevrena = null;
   if (!jeNastaveno()) {
-    el.innerHTML = '<h1>Připojení repozitáře</h1><p>Aplikace pracuje s poznámkami v Markdownu, které leží v repozitáři na GitHubu, stejně jako Foam ve VS Code. ' +
-      'Nejdřív nastavte repozitář, větev, případně složku s poznámkami, a GitHub token pro ukládání.</p>' +
+    el.innerHTML = '<h1>Připojení repozitáře</h1><p>Aplikace pracuje s poznámkami v Markdownu, které leží v repozitáři na GitHubu nebo GitLabu, stejně jako Foam ve VS Code. ' +
+      'Nejdřív nastavte repozitář na GitHubu nebo GitLabu, větev, případně složku s poznámkami. Tokeny se sdílejí s nástrojem PIM, takže pokud je tam už máte, znovu je zadávat nemusíte.</p>' +
       '<div class="skupina-tlacitek"><button type="button" class="primarni" id="uvod-nastaveni">Nastavit repozitář</button></div>';
     $('#uvod-nastaveni').onclick = dialogNastaveni;
     if (fokus) fokusNadpis();
     return;
   }
   if (!S.nacteno) {
-    el.innerHTML = '<h1>' + esc(S.nastaveni.owner + '/' + S.nastaveni.repo) + '</h1><p>' + (S.nacitani ? 'Načítám repozitář…' : 'Repozitář se nepodařilo načíst. Podrobnosti jsou ve stavovém řádku dole.') + '</p>' +
+    el.innerHTML = '<h1>' + esc(nazevRepa()) + '</h1><p>' + (S.nacitani ? 'Načítám repozitář…' : 'Repozitář se nepodařilo načíst. Podrobnosti jsou ve stavovém řádku dole.') + '</p>' +
       '<div class="skupina-tlacitek"><button type="button" id="uvod-znovu">Načíst znovu</button><button type="button" id="uvod-nastaveni">Nastavení</button></div>';
     $('#uvod-znovu').onclick = async () => { await nactiRepozitar(); vykresli(); };
     $('#uvod-nastaveni').onclick = dialogNastaveni;
@@ -2105,41 +2244,85 @@ function upozorni(text) {
 }
 function dialogNastaveni() {
   const n = S.nastaveni;
+  const servery = () => Object.keys(glTokeny()).sort(porovnej);
   otevriDialog('Nastavení', '<form id="f-nastaveni">' +
-    '<label for="n-adresa">Adresa repozitáře nebo složky na GitHubu</label>' +
-    '<div style="display:flex;gap:0.4em"><input type="url" id="n-adresa" placeholder="https://github.com/vlastnik/repozitar/tree/main/poznamky"><button type="button" id="n-vyplnit">Vyplnit z adresy</button></div>' +
-    '<label for="n-owner">Vlastník (uživatel nebo organizace)</label><input type="text" id="n-owner" value="' + esc(n.owner || '') + '">' +
-    '<label for="n-repo">Repozitář</label><input type="text" id="n-repo" value="' + esc(n.repo || '') + '">' +
-    '<label for="n-vetev">Větev</label><input type="text" id="n-vetev" value="' + esc(n.vetev || 'main') + '">' +
+    '<label for="n-adresa">Adresa repozitáře nebo složky (GitHub i GitLab)</label>' +
+    '<div style="display:flex;gap:0.4em;flex-wrap:wrap"><input type="url" id="n-adresa" style="flex:1 1 20em" placeholder="https://github.com/vlastnik/repozitar/tree/main/poznamky"><button type="button" id="n-vyplnit">Vyplnit z adresy</button></div>' +
+    '<label for="n-poskytovatel">Služba</label><select id="n-poskytovatel"><option value="github"' + (!jeGitlab() ? ' selected' : '') + '>GitHub</option><option value="gitlab"' + (jeGitlab() ? ' selected' : '') + '>GitLab</option></select>' +
+    '<div id="n-gl-server-obal"><label for="n-server">GitLab server</label><input type="text" id="n-server" list="n-servery" value="' + esc(n.server || '') + '" placeholder="gitlab.com" autocomplete="off" spellcheck="false">' +
+      '<datalist id="n-servery">' + servery().map(s => '<option value="' + esc(s) + '">').join('') + '</datalist></div>' +
+    '<label for="n-owner" id="n-owner-popisek">Vlastník (uživatel nebo organizace)</label><input type="text" id="n-owner" value="' + esc(n.owner || '') + '">' +
+    '<label for="n-repo" id="n-repo-popisek">Repozitář</label><input type="text" id="n-repo" value="' + esc(n.repo || '') + '">' +
+    '<label for="n-vetev">Větev (prázdné = výchozí)</label><input type="text" id="n-vetev" value="' + esc(n.vetev || '') + '">' +
     '<label for="n-slozka">Složka s poznámkami (prázdné = celý repozitář)</label><input type="text" id="n-slozka" value="' + esc(n.slozka || '') + '">' +
-    '<label for="n-token">GitHub token (' + (token() ? 'je uložený, prázdné pole ho ponechá' : 'zatím není') + ')</label><input type="password" id="n-token" autocomplete="off">' +
     '<label class="radek"><input type="checkbox" id="n-auto"' + (n.autoUlozit ? ' checked' : '') + '> Ukládat automaticky po dokončení úpravy</label>' +
     '<p class="meta">Bez automatického ukládání zůstávají změny v prohlížeči (přežijí i zavření okna) a uloží se tlačítkem Uložit vše nebo Ctrl+S – každý soubor jednou, v poslední podobě, všechny jedním commitem.</p>' +
-    (token() ? '<label class="radek"><input type="checkbox" id="n-smazat-token"> Odebrat uložený token</label>' : '') +
-    '<div class="skupina-tlacitek"><button type="submit" class="primarni">Uložit a načíst</button><button type="button" id="n-zrusit">Zrušit</button></div></form>', d => {
+    '<div class="skupina-tlacitek"><button type="submit" class="primarni">Uložit a načíst</button><button type="button" id="n-zrusit">Zrušit</button></div></form>' +
+    '<section aria-labelledby="n-tokeny-nadpis"><h3 id="n-tokeny-nadpis">Přístupové tokeny (sdílené s PIM)</h3>' +
+    '<p class="meta">Tokeny jsou uložené jen v tomto prohlížeči a sdílí je s nástrojem PIM na stejné adrese – co nastavíte tady, platí i tam a naopak.</p>' +
+    '<label for="n-ghtoken">GitHub token (' + (ghToken() ? 'je uložený, prázdné pole ho ponechá' : 'zatím není') + ')</label><input type="password" id="n-ghtoken" autocomplete="off">' +
+    '<div class="skupina-tlacitek"><button type="button" id="n-ghtoken-ulozit">Uložit GitHub token</button>' + (ghToken() ? '<button type="button" id="n-ghtoken-odebrat">Odebrat GitHub token</button>' : '') + '</div>' +
+    '<h4>GitLab tokeny – jeden na server</h4><ul id="n-gl-seznam"></ul>' +
+    '<div style="display:flex;gap:0.4em;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 12em"><label for="n-gl-host">Server</label><input type="text" id="n-gl-host" placeholder="gitlab.com" autocomplete="off" spellcheck="false"></div>' +
+    '<div style="flex:2 1 14em"><label for="n-gl-token">Token</label><input type="password" id="n-gl-token" placeholder="glpat-…" autocomplete="off"></div><button type="button" id="n-gl-ulozit">Uložit token</button></div>' +
+    '</section>', d => {
+    const prepniPoskytovatele = () => {
+      const gitlab = $('#n-poskytovatel', d).value === 'gitlab';
+      $('#n-gl-server-obal', d).hidden = !gitlab;
+      $('#n-owner-popisek', d).textContent = gitlab ? 'Skupina (i s podskupinami, např. tym/dokumentace)' : 'Vlastník (uživatel nebo organizace)';
+      $('#n-repo-popisek', d).textContent = gitlab ? 'Projekt' : 'Repozitář';
+    };
+    const seznamTokenu = () => {
+      const s = servery();
+      $('#n-gl-seznam', d).innerHTML = s.length ? s.map(x => '<li>' + esc(x) + ' <button type="button" data-odebrat-gl="' + esc(x) + '">Odebrat token serveru ' + esc(x) + '</button></li>').join('') : '<li class="meta">Zatím žádný server.</li>';
+      $('#n-servery', d).innerHTML = s.map(x => '<option value="' + esc(x) + '">').join('');
+      $$('[data-odebrat-gl]', d).forEach(b => { b.onclick = () => { nastavGlToken(b.dataset.odebratGl, ''); seznamTokenu(); ohlas('Token serveru odebrán.'); $('#n-gl-host', d).focus(); }; });
+    };
+    $('#n-poskytovatel', d).onchange = prepniPoskytovatele;
+    prepniPoskytovatele();
+    seznamTokenu();
     $('#n-vyplnit', d).onclick = () => {
-      const m = $('#n-adresa', d).value.trim().match(/github\.com\/([^/]+)\/([^/#?]+)(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*))?)?/i);
-      if (!m) { ohlas('Adresu se nepodařilo rozložit.'); return; }
-      $('#n-owner', d).value = m[1]; $('#n-repo', d).value = m[2].replace(/\.git$/, '');
-      if (m[3]) $('#n-vetev', d).value = decodeURIComponent(m[3]);
-      $('#n-slozka', d).value = m[4] ? decodeURIComponent(m[4]).replace(/\/$/, '') : '';
+      const a = $('#n-adresa', d).value.trim();
+      let m = a.match(/github\.com\/([^/]+)\/([^/#?]+)(?:\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?/i);
+      if (m) {
+        $('#n-poskytovatel', d).value = 'github';
+        $('#n-owner', d).value = m[1]; $('#n-repo', d).value = m[2].replace(/\.git$/, '');
+        $('#n-vetev', d).value = m[3] ? decodeURIComponent(m[3]) : '';
+        $('#n-slozka', d).value = m[4] ? decodeURIComponent(m[4]).replace(/\/$/, '') : '';
+      } else {
+        // GitLab: https://server/skupina/…/projekt[/-/tree/větev/složka]
+        m = a.match(/^(https?:\/\/)?([^/]+)\/(.+?)(?:\.git)?(?:\/-\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?\/?(?:[#?].*)?$/i);
+        const casti = m ? m[3].split('/').filter(Boolean) : [];
+        if (!m || casti.length < 2) { ohlas('Adresu se nepodařilo rozložit.'); return; }
+        $('#n-poskytovatel', d).value = 'gitlab';
+        $('#n-server', d).value = (m[1] && /^http:/i.test(m[1]) ? 'http://' : '') + m[2].toLowerCase();
+        $('#n-repo', d).value = casti.pop();
+        $('#n-owner', d).value = casti.join('/');
+        $('#n-vetev', d).value = m[4] ? decodeURIComponent(m[4]) : '';
+        $('#n-slozka', d).value = m[5] ? decodeURIComponent(m[5]).replace(/\/$/, '') : '';
+      }
+      prepniPoskytovatele();
       ohlas('Vyplněno.');
+    };
+    $('#n-ghtoken-ulozit', d).onclick = () => { const t = $('#n-ghtoken', d).value.trim(); if (!t) { ohlas('Pole tokenu je prázdné.'); return; } nastavGhToken(t); $('#n-ghtoken', d).value = ''; ohlas('GitHub token uložen.'); };
+    if ($('#n-ghtoken-odebrat', d)) $('#n-ghtoken-odebrat', d).onclick = () => { nastavGhToken(''); ohlas('GitHub token odebrán.'); };
+    $('#n-gl-ulozit', d).onclick = () => {
+      const s = $('#n-gl-host', d).value.trim(), t = $('#n-gl-token', d).value.trim();
+      if (!s || !t) { ohlas('Vyplňte server i token.'); return; }
+      nastavGlToken(s, t); $('#n-gl-host', d).value = ''; $('#n-gl-token', d).value = ''; seznamTokenu(); ohlas('Token serveru ' + glRozlozServer(s).host + ' uložen.');
     };
     $('#n-zrusit', d).onclick = zavriDialog;
     $('#f-nastaveni', d).onsubmit = async ev => {
       ev.preventDefault();
-      const zmenaRepa = n.owner !== $('#n-owner', d).value.trim() || n.repo !== $('#n-repo', d).value.trim() || (n.vetev || 'main') !== ($('#n-vetev', d).value.trim() || 'main') || (n.slozka || '') !== $('#n-slozka', d).value.trim().replace(/^\/+|\/+$/g, '');
-      if (zmenaRepa && zmeneneSoubory().length && !confirm('V současném repozitáři máte neuložené změny. Zůstanou uložené v prohlížeči a obnoví se, až se k repozitáři vrátíte. Pokračovat?')) return;
-      S.nastaveni = { owner: $('#n-owner', d).value.trim(), repo: $('#n-repo', d).value.trim(), vetev: $('#n-vetev', d).value.trim() || 'main',
+      const nove = { poskytovatel: $('#n-poskytovatel', d).value, server: $('#n-poskytovatel', d).value === 'gitlab' ? glServerTextem(glRozlozServer($('#n-server', d).value)) : '',
+        owner: $('#n-owner', d).value.trim().replace(/^\/+|\/+$/g, ''), repo: $('#n-repo', d).value.trim(), vetev: $('#n-vetev', d).value.trim(),
         slozka: $('#n-slozka', d).value.trim().replace(/^\/+|\/+$/g, ''), autoUlozit: $('#n-auto', d).checked };
-      try {
-        const t = $('#n-token', d).value.trim();
-        if (t) localStorage.setItem(KLIC_TOKEN, t);
-        if ($('#n-smazat-token', d) && $('#n-smazat-token', d).checked) localStorage.removeItem(KLIC_TOKEN);
-      } catch (e) { ladeni('Token nejde uložit: ' + e.message); }
+      const zmenaRepa = ['poskytovatel', 'server', 'owner', 'repo', 'vetev', 'slozka'].some(k => (n[k] || '') !== (nove[k] || '')) || (!n.poskytovatel && nove.poskytovatel !== 'github');
+      if (zmenaRepa && zmeneneSoubory().length && !confirm('V současném repozitáři máte neuložené změny. Zůstanou uložené v prohlížeči a obnoví se, až se k repozitáři vrátíte. Pokračovat?')) return;
+      S.nastaveni = nove;
       ulozNastaveni();
       zavriDialog();
-      if (zmenaRepa || !S.nacteno) { S.soubory = new Map(); S.poznamky = new Map(); S.spory = new Map(); S.nacteno = false; vykresli(); await nactiRepozitar(); S.pohled = rozeberAdresu(); }
+      if (zmenaRepa || !S.nacteno) { S._vychoziVetev = null; S.soubory = new Map(); S.poznamky = new Map(); S.spory = new Map(); S.nacteno = false; vykresli(); await nactiRepozitar(); S.pohled = rozeberAdresu(); }
       vykresli();
       ohlas('Nastavení uloženo.');
     };

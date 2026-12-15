@@ -113,7 +113,7 @@ async function stranka(hash = '') {
   await st.goto(APLIKACE + hash);
   await st.evaluate(() => {
     localStorage.setItem('foamweb_nastaveni', JSON.stringify({ owner: 'o', repo: 'r', vetev: 'main', slozka: 'poznamky', autoUlozit: false }));
-    localStorage.setItem('foamweb_token', 'tok');
+    localStorage.setItem('pim_gh_token', 'tok');
   });
   await st.reload();
   await st.waitForFunction(() => typeof S !== 'undefined' && S.nacteno, null, { timeout: 10000 }).catch(() => {});
