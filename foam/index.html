@@ -79,6 +79,13 @@ table.vlastnosti th { width: 30%; }
 .markdown img { max-width: 100%; }
 .markdown li.ukol { list-style: none; margin-left: -1.3em; }
 .markdown li.ukol input { margin-right: 0.4em; }
+.typ-poznamky { color: var(--tlumeny); }
+ul.strom a[aria-current="page"] .typ-poznamky { color: inherit; opacity: 0.85; }
+[role="tablist"] { display: flex; flex-wrap: wrap; gap: 0.25em; border-bottom: 1px solid var(--okraj); margin: 0 0 0.8em; }
+[role="tab"] { border-radius: 4px 4px 0 0; border-bottom: 0; }
+[role="tab"][aria-selected="true"] { background: var(--primarni); color: #fff; border-color: var(--primarni); }
+fieldset.vlastnost { border: 1px solid var(--okraj); border-radius: 4px; margin: 0.8em 0; padding: 0.4em 1em 0.8em; }
+fieldset.vlastnost legend { font-weight: 600; padding: 0 0.3em; }
 .markdown li.ukol label { display: inline; font-weight: normal; margin: 0; }
 a.wikiodkaz.zastupny { color: var(--nebezpeci); text-decoration-style: dashed; }
 a.stitek { display: inline-block; padding: 0 0.45em; background: var(--stitek); border-radius: 10px; text-decoration: none; color: inherit; font-size: 0.92em; }
@@ -342,18 +349,34 @@ function rozdelFrontMatter(text) {
   try { const p = parseYaml(m[1]); if (p && typeof p === 'object' && !Array.isArray(p)) fm = p; } catch (e) { fm = {}; }
   return { fm, fmText: m[1], telo: text.slice(m[0].length), posun: m[0].length };
 }
-// Nastaví jednoduchou vlastnost ve front matter textově (zbytek souboru zůstane, jak byl).
-function nastavVlastnost(text, klic, hodnota) {
+// Hodnota pro YAML: uvozovky jen tam, kde by se jinak změnil význam.
+function yamlSkalar(v) {
+  if (v === true || v === false) return String(v);
+  if (typeof v === 'number' && isFinite(v)) return String(v);
+  const s = String(v == null ? '' : v);
+  if (s === '' || /\n/.test(s) || /^[\s\-?:,\[\]{}#&*!|>'"%@`]/.test(s) || /\s$/.test(s) || /:(\s|$)|\s#/.test(s) ||
+      /^(true|false|null|yes|no|on|off|~)$/i.test(s) || /^-?\d+(\.\d+)?$/.test(s)) return JSON.stringify(s);
+  return s;
+}
+function yamlSeznam(pole) { return '[' + pole.map(yamlSkalar).join(', ') + ']'; }
+// Zapíše (nebo s yaml = null odebere) vlastnost ve front matter. Mění jen její řádky,
+// zbytek souboru zůstane, jak byl. Víceřádková původní hodnota se nahradí celá.
+function zapisVlastnost(text, klic, yaml) {
   text = String(text || '').replace(/\r\n?/g, '\n');
-  const radek = klic + ': ' + hodnota;
   const m = text.match(/^---\n([\s\S]*?)\n---[ \t]*(\n|$)/);
-  if (!m) return '---\n' + radek + '\n---\n' + text;
+  if (!m) return yaml == null ? text : '---\n' + klic + ': ' + yaml + '\n---\n' + text;
   const radky = m[1].split('\n');
   const re = new RegExp('^' + klic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:');
-  const idx = radky.findIndex(r => re.test(r));
-  if (idx >= 0) radky[idx] = radek; else radky.push(radek);
+  const i = radky.findIndex(r => re.test(r));
+  if (i >= 0) {
+    let k = i + 1;
+    while (k < radky.length && (/^\s+\S/.test(radky[k]) || /^-\s/.test(radky[k]) || (radky[k].trim() === '' && k + 1 < radky.length && /^\s+\S/.test(radky[k + 1])))) k++;
+    radky.splice(i, k - i, ...(yaml == null ? [] : [klic + ': ' + yaml]));
+  } else if (yaml != null) radky.push(klic + ': ' + yaml);
+  if (!radky.some(r => r.trim())) return text.slice(m[0].length);
   return '---\n' + radky.join('\n') + '\n---' + m[2] + text.slice(m[0].length);
 }
+function nastavVlastnost(text, klic, hodnota) { return zapisVlastnost(text, klic, String(hodnota)); }
 function seznamZHodnoty(v) {
   if (v == null || v === '') return [];
   if (Array.isArray(v)) return v.flatMap(x => seznamZHodnoty(x));
@@ -1694,7 +1717,8 @@ function odkazPolozky(p) {
   const zmena = (() => { const f = S.soubory.get(p.cesta); return f && f.text !== f.puvodni; })();
   const aktualni = S.pohled && S.pohled.typ === 'poznamka' && S.pohled.cesta === p.cesta;
   return '<a href="' + hrefPoznamky(p.cesta) + '" data-polozka data-klic="n:' + esc(p.cesta) + '" tabindex="-1"' +
-    (aktualni ? ' aria-current="page"' : '') + (zmena ? ' class="neulozeno"' : '') + '>' + esc(p.title) +
+    (aktualni ? ' aria-current="page"' : '') + (zmena ? ' class="neulozeno"' : '') + ' data-titulek="' + esc(p.title) + '">' +
+    (nazevTypu(p) ? '<span class="typ-poznamky">' + esc(nazevTypu(p)) + ': </span>' : '') + esc(p.title) +
     (zmena ? '<span class="sr-only"> (neuloženo)</span>' : '') + '</a>';
 }
 function stromPoznamekHtml() {
@@ -1778,6 +1802,8 @@ function klavesyPanelu(ev) {
   const polozky = viditelnePolozky();
   const i = polozky.indexOf(cil);
   const jeSlozka = cil.classList.contains('slozka');
+  // hledání psaním začíná znovu po každé jiné klávese (šipky, Home…)
+  if (!(ev.key.length === 1 && /[\p{L}\p{N}]/u.test(ev.key))) _hledaniVeStromu.text = '';
   const rodic = () => { const li = cil.closest('ul').closest('li'); return li ? li.querySelector(':scope > button.slozka') : null; };
   switch (ev.key) {
     case 'ArrowDown': ev.preventDefault(); if (i < polozky.length - 1) fokusPolozky(polozky[i + 1]); return;
@@ -1811,7 +1837,7 @@ function klavesyPanelu(ev) {
     const nyni = Date.now();
     _hledaniVeStromu.text = (nyni - _hledaniVeStromu.cas < 800 ? _hledaniVeStromu.text : '') + bezDiakritiky(ev.key);
     _hledaniVeStromu.cas = nyni;
-    const text = el => bezDiakritiky(el.textContent.replace(/^[#▸▾\s]+/, ''));
+    const text = el => bezDiakritiky((el.dataset.titulek || el.textContent).replace(/^[#▸▾\s]+/, ''));
     const poradi = polozky.slice(i + (_hledaniVeStromu.text.length === 1 ? 1 : 0)).concat(polozky.slice(0, i + 1));
     const nalez = poradi.find(x => text(x).startsWith(_hledaniVeStromu.text));
     if (nalez) fokusPolozky(nalez);
@@ -1867,10 +1893,24 @@ function hodnotaVlastnostiHtml(v, pozn) {
   if (typeof v === 'object') return Object.entries(v).map(([k, x]) => esc(k) + ': ' + hodnotaVlastnostiHtml(x, pozn)).join('; ');
   return inline(String(v), { cesta: pozn.cesta, hloubka: 1, zasobnik: new Set(), pouzite: new Set(), poznamkyPodCarou: new Map() });
 }
+function hodnotaDleDruhu(v, def, pozn) {
+  if (v == null || v === '') return '<span class="meta">nevyplněno</span>';
+  const druh = def ? def.druh : '';
+  if (druh === 'anone') return (v === true || /^(true|ano|yes|1)$/i.test(String(v))) ? 'ano' : 'ne';
+  if (druh === 'datum') { const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return esc(Number(m[3]) + '. ' + Number(m[2]) + '. ' + m[1]); }
+  if (druh === 'vyber' && Array.isArray(def.popisky)) { const i = (def.hodnoty || []).indexOf(String(v)); if (i >= 0 && def.popisky[i]) return esc(def.popisky[i]); }
+  if (druh === 'dlouhy') return String(v).split('\n').map(r => hodnotaVlastnostiHtml(r, pozn)).join('<br>');
+  return hodnotaVlastnostiHtml(v, pozn);
+}
 function vlastnostiHtml(pozn) {
   const radky = [];
-  if (pozn.stitky.length) radky.push('<tr><th scope="row">Štítky</th><td>' + pozn.stitky.map(s => '<a class="stitek" href="' + hrefStitku(s) + '">#' + esc(s) + '</a>').join(' ') + '</td></tr>');
-  viditelneVlastnosti(pozn).forEach(([k, v]) => radky.push('<tr><th scope="row">' + esc(k) + '</th><td>' + hodnotaVlastnostiHtml(v, pozn) + '</td></tr>'));
+  const radek = (nazev, html) => '<tr><th scope="row">' + esc(nazev) + '</th><td>' + html + '</td></tr>';
+  const typ = typPoznamky(pozn), nt = nazevTypu(pozn);
+  if (nt) radky.push(radek('Typ', esc(nt) + (pozn.fm.type && !typ ? ' <span class="meta">(typ nemá definici)</span>' : '')));
+  if (pozn.stitky.length) radky.push(radek('Štítky', pozn.stitky.map(s => '<a class="stitek" href="' + hrefStitku(s) + '">#' + esc(s) + '</a>').join(' ')));
+  const zobrazene = new Set();
+  (typ ? typ.vlastnosti || [] : []).forEach(def => { zobrazene.add(def.klic); radky.push(radek(def.nazev || def.klic, hodnotaDleDruhu(pozn.fm[def.klic], def, pozn))); });
+  viditelneVlastnosti(pozn).filter(([k]) => !zobrazene.has(k)).forEach(([k, v]) => radky.push(radek(k, hodnotaVlastnostiHtml(v, pozn))));
   if (!radky.length) return '';
   return '<table class="vlastnosti"><caption class="sr-only">Vlastnosti poznámky</caption><tbody>' + radky.join('') + '</tbody></table>';
 }
@@ -1906,6 +1946,7 @@ function zobrazPoznamku(cesta, sekce, fokus) {
     '<p class="cesta-poznamky">' + esc(cesta) + (neulozeno ? ' – <strong>neuloženo</strong>' : '') + '</p>' +
     '<div class="lista" role="group" aria-label="Akce s poznámkou">' +
       '<button type="button" id="akce-upravit" title="Klávesa E">Upravit</button>' +
+      '<button type="button" id="akce-vlastnosti" title="Klávesa V">Upravit vlastnosti</button>' +
       (maKritiku ? '<button type="button" id="akce-revize">Revize změn</button>' : '') +
       '<button type="button" id="akce-prejmenovat" title="Klávesa R">Přejmenovat nebo přesunout</button>' +
       '<button type="button" id="akce-historie" title="Klávesa H">Historie</button>' +
@@ -1930,6 +1971,7 @@ function zobrazPoznamku(cesta, sekce, fokus) {
       }).join('') + '</ul>' : '<p class="meta">Žádné.</p>') +
     '</section>';
   $('#akce-upravit').onclick = () => zahajUpravu();
+  $('#akce-vlastnosti').onclick = () => dialogVlastnosti(cesta);
   if ($('#akce-revize')) $('#akce-revize').onclick = () => dialogRevize(cesta);
   $('#akce-prejmenovat').onclick = () => dialogPrejmenovat(cesta);
   $('#akce-historie').onclick = () => dialogHistorie(cesta);
@@ -2242,10 +2284,314 @@ function potvrd(otazka, ano) {
 function upozorni(text) {
   otevriDialog('Upozornění', '<p>' + esc(text) + '</p><div class="skupina-tlacitek"><button type="button" id="upoz-ok">OK</button></div>', d => { $('#upoz-ok', d).onclick = zavriDialog; $('#upoz-ok', d).focus(); });
 }
-function dialogNastaveni() {
+// ---------- typy poznámek ----------
+// Definice jsou v .vscode/settings.json pod klíčem "foamweb.typy" (VS Code i Foam neznámé
+// klíče ignorují), takže je sdílí každý, kdo s repozitářem pracuje. Typ poznámky je
+// hodnota "type" ve front matter – stejné pole, podle kterého Foam barví graf.
+const DRUHY_VLASTNOSTI = { text: 'Text', dlouhy: 'Víceřádkový text', cislo: 'Číslo', datum: 'Datum', vyber: 'Výběr z hodnot', anone: 'Ano / ne', odkaz: 'Odkaz na poznámku' };
+const VYHRAZENE_KLICE = ['title', 'type', 'tags', 'alias', 'aliases', 'foam_template', 'created', 'updated'];
+const SOUBOR_VSCODE = '.vscode/settings.json';
+function typyPoznamek() {
+  const t = nastaveniVscode('foamweb.typy', []);
+  return Array.isArray(t) ? t.filter(x => x && typeof x === 'object' && x.id).map(x => Object.assign({ vlastnosti: [] }, x, { vlastnosti: Array.isArray(x.vlastnosti) ? x.vlastnosti.filter(v => v && v.klic) : [] })) : [];
+}
+function typPoznamky(pozn) {
+  const id = pozn && pozn.fm ? pozn.fm.type : null;
+  return id ? typyPoznamek().find(t => t.id === String(id)) || null : null;
+}
+function nazevTypu(pozn) {
+  const id = pozn && pozn.fm ? pozn.fm.type : null;
+  if (!id || id === 'note') return '';
+  const t = typPoznamky(pozn);
+  return t ? (t.nazev || t.id) : String(id);
+}
+// Nastaví typ a doplní výchozí hodnoty jeho vlastností (jen chybějící).
+function pouzijTyp(text, typId) {
+  text = zapisVlastnost(text, 'type', yamlSkalar(typId));
+  const typ = typyPoznamek().find(t => t.id === typId);
+  const fm = rozdelFrontMatter(text).fm;
+  (typ ? typ.vlastnosti : []).forEach(v => {
+    if (fm[v.klic] !== undefined || v.vychozi == null || v.vychozi === '') return;
+    text = zapisVlastnost(text, v.klic, yamlHodnotaDleDruhu(v.vychozi, v));
+  });
+  return text;
+}
+function yamlHodnotaDleDruhu(hodnota, def) {
+  if (def && def.druh === 'cislo' && hodnota !== '' && !isNaN(Number(hodnota))) return String(Number(hodnota));
+  if (def && def.druh === 'anone') return (hodnota === true || /^(true|ano|yes|1)$/i.test(String(hodnota))) ? 'true' : 'false';
+  return yamlSkalar(hodnota);
+}
+// Zapíše změnu do .vscode/settings.json (ostatní klíče zůstanou; komentáře JSONC se ztratí).
+function ulozVscode(zmena) {
+  const obj = JSON.parse(JSON.stringify(S.vscode || {}));
+  zmena(obj);
+  const text = JSON.stringify(obj, null, 2) + '\n';
+  const f = S.soubory.get(SOUBOR_VSCODE);
+  if (f) { f.text = text; f.smazat = false; } else S.soubory.set(SOUBOR_VSCODE, { text, sha: null, puvodni: null, novy: true });
+  nactiVscode();
+  oznacZmenu(SOUBOR_VSCODE);
+}
+function vscodeMaKomentare() {
+  const f = S.soubory.get(SOUBOR_VSCODE);
+  return !!(f && /("(?:\\.|[^"\\])*")|(\/\/|\/\*)/.test(f.text) && f.text.replace(/"(?:\\.|[^"\\])*"/g, '').match(/\/\/|\/\*/));
+}
+
+// Formulář vlastností poznámky podle jejího typu
+function dialogVlastnosti(cesta) {
+  const pozn = S.poznamky.get(cesta), f = S.soubory.get(cesta);
+  if (!pozn || !f) return;
+  const typy = typyPoznamek();
+  const fm = pozn.fm;
+  const rozpracovane = {}; // hodnoty z formuláře při změně typu
+  const nazvyPoznamek = seznamPoznamek().map(p => p.title).sort(porovnej);
+  const jednoduche = v => v == null || ['string', 'number', 'boolean'].includes(typeof v);
+  function poleHtml(def, i, hodnota) {
+    const id = 'vl-' + i, popisek = esc(def.nazev || def.klic) + (def.nazev && def.nazev !== def.klic ? ' <span class="meta">(' + esc(def.klic) + ')</span>' : '');
+    const h = hodnota == null ? '' : String(hodnota);
+    const data = ' data-klic="' + esc(def.klic) + '" data-druh="' + esc(def.druh || 'text') + '"';
+    switch (def.druh) {
+      case 'dlouhy': return '<label for="' + id + '">' + popisek + '</label><textarea id="' + id + '" rows="4"' + data + '>' + esc(h) + '</textarea>';
+      case 'cislo': return '<label for="' + id + '">' + popisek + '</label><input type="number" step="any" id="' + id + '"' + data + ' value="' + esc(h) + '">';
+      case 'datum': return '<label for="' + id + '">' + popisek + '</label><input type="' + (h === '' || /^\d{4}-\d{2}-\d{2}$/.test(h) ? 'date' : 'text') + '" id="' + id + '"' + data + ' value="' + esc(h) + '">';
+      case 'anone': return '<label class="radek"><input type="checkbox" id="' + id + '"' + data + ((hodnota === true || /^(true|ano|yes|1)$/i.test(h)) ? ' checked' : '') + '> ' + popisek + '</label>';
+      case 'vyber': {
+        const hodnoty = (def.hodnoty || []).map(String);
+        return '<label for="' + id + '">' + popisek + '</label><select id="' + id + '"' + data + '><option value="">(nevyplněno)</option>' +
+          hodnoty.map((x, k) => '<option value="' + esc(x) + '"' + (x === h ? ' selected' : '') + '>' + esc((def.popisky && def.popisky[k]) || x) + '</option>').join('') +
+          (h && !hodnoty.includes(h) ? '<option value="' + esc(h) + '" selected>' + esc(h) + ' (mimo seznam)</option>' : '') + '</select>';
+      }
+      case 'odkaz': return '<label for="' + id + '">' + popisek + '</label><input type="text" id="' + id + '" list="vl-poznamky"' + data + ' value="' + esc(h.replace(/^\[\[|\]\]$/g, '')) + '" aria-describedby="vl-odkaz-napoveda">';
+      default: return '<label for="' + id + '">' + popisek + '</label><input type="text" id="' + id + '"' + data + ' value="' + esc(h) + '">';
+    }
+  }
+  function kresli(typId) {
+    const typ = typy.find(t => t.id === typId) || null;
+    const definovane = typ ? typ.vlastnosti : [];
+    const klice = new Set(definovane.map(v => v.klic));
+    const skryte = new Set(SKRYTE_VLASTNOSTI.concat(['tags', 'created', 'updated']));
+    const dalsi = Object.entries(fm).filter(([k, v]) => !klice.has(k) && !skryte.has(k) && jednoduche(v));
+    const hodnota = k => rozpracovane[k] !== undefined ? rozpracovane[k] : fm[k];
+    let i = 0;
+    const html = '<form id="f-vl">' +
+      '<label for="vl-typ">Typ</label><select id="vl-typ"><option value="">Bez typu</option>' +
+        typy.map(t => '<option value="' + esc(t.id) + '"' + (t.id === typId ? ' selected' : '') + '>' + esc(t.nazev || t.id) + '</option>').join('') +
+        (typId && !typ ? '<option value="' + esc(typId) + '" selected>' + esc(typId) + ' (bez definice)</option>' : '') + '</select>' +
+      (typy.length ? '' : '<p class="meta">Typy poznámek zatím nejsou definované. Přidáte je v Nastavení na kartě Typy poznámek.</p>') +
+      '<label for="vl-stitky">Štítky ve front matter (oddělené čárkou)</label><input type="text" id="vl-stitky" value="' + esc(rozpracovane.__stitky !== undefined ? rozpracovane.__stitky : seznamZHodnoty(fm.tags).join(', ')) + '">' +
+      (definovane.length ? '<fieldset class="vlastnost"><legend>Vlastnosti typu ' + esc(typ.nazev || typ.id) + '</legend>' + definovane.map(def => poleHtml(def, i++, hodnota(def.klic))).join('') + '</fieldset>' : '') +
+      (dalsi.length ? '<fieldset class="vlastnost"><legend>Další vlastnosti</legend>' + dalsi.map(([k]) => poleHtml({ klic: k, druh: typeof fm[k] === 'boolean' ? 'anone' : 'text' }, i++, hodnota(k))).join('') + '</fieldset>' : '') +
+      '<datalist id="vl-poznamky">' + nazvyPoznamek.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+      '<p class="meta" id="vl-odkaz-napoveda">Odkaz: napište název poznámky, uloží se jako wikiodkaz.</p>' +
+      '<div class="skupina-tlacitek"><button type="submit" class="primarni">Uložit vlastnosti</button><button type="button" id="vl-zrusit">Zrušit</button></div></form>';
+    otevriDialog('Vlastnosti: ' + pozn.title, html, d => {
+      $('#vl-zrusit', d).onclick = zavriDialog;
+      $('#vl-typ', d).onchange = () => {
+        $$('[data-klic]', d).forEach(el => { rozpracovane[el.dataset.klic] = el.type === 'checkbox' ? el.checked : el.value; });
+        rozpracovane.__stitky = $('#vl-stitky', d).value;
+        kresli($('#vl-typ', d).value);
+        $('#vl-typ', d).focus();
+        ohlas('Pole podle typu ' + ($('#vl-typ', d).selectedOptions[0] || {}).textContent + '.');
+      };
+      $('#f-vl', d).onsubmit = ev => {
+        ev.preventDefault();
+        let t = f.text;
+        const novyTyp = $('#vl-typ', d).value;
+        t = zapisVlastnost(t, 'type', novyTyp ? yamlSkalar(novyTyp) : null);
+        const stitky = $('#vl-stitky', d).value.split(',').map(s => normalizujStitek(s).replace(/\s+/g, '-')).filter(Boolean);
+        const puvodniStitky = seznamZHodnoty(fm.tags).map(normalizujStitek);
+        if (stitky.join(',') !== puvodniStitky.join(',')) t = zapisVlastnost(t, 'tags', stitky.length ? yamlSeznam(stitky) : null);
+        const defPodleKlice = new Map((typ ? typ.vlastnosti : []).map(v => [v.klic, v]));
+        $$('[data-klic]', d).forEach(el => {
+          const k = el.dataset.klic, def = defPodleKlice.get(k) || { klic: k, druh: el.dataset.druh };
+          let v = el.type === 'checkbox' ? el.checked : el.value.trim();
+          if (def.druh === 'anone') { if (!v && fm[k] === undefined) return; t = zapisVlastnost(t, k, v ? 'true' : 'false'); return; }
+          if (v === '') { t = zapisVlastnost(t, k, null); return; }
+          if (def.druh === 'odkaz' && !/^\[\[.*\]\]$/.test(v)) { const c = najdiPoznamku(v); v = '[[' + (c ? idProOdkaz(c) : v) + ']]'; }
+          const puvodni = fm[k] == null ? '' : String(fm[k]);
+          if (String(v) === puvodni && def.druh !== 'odkaz') return; // beze změny – nepřepisovat zápis
+          t = zapisVlastnost(t, k, yamlHodnotaDleDruhu(v, def));
+        });
+        if (t === f.text) { zavriDialog(); ohlas('Beze změny.'); return; }
+        if (Object.prototype.hasOwnProperty.call(rozdelFrontMatter(t).fm, 'updated')) t = nastavVlastnost(t, 'updated', ted());
+        zmenText(cesta, t);
+        zavriDialog();
+        zobrazPoznamku(cesta, '', false);
+        vykresliPanel();
+        ohlas('Vlastnosti uloženy.');
+        naplanujAutoUlozeni();
+      };
+      const prvni = $('[data-klic]', d) || $('#vl-typ', d);
+      if (!d._prvniFokus) { d._prvniFokus = true; $('#vl-typ', d).focus(); } else if (prvni && !d.contains(document.activeElement)) prvni.focus();
+    });
+  }
+  const dlg = document.getElementById('dialog'); dlg._prvniFokus = false;
+  kresli(fm.type ? String(fm.type) : '');
+}
+
+// Karta Typy poznámek v Nastavení
+function kresliKartuTypu(kde) {
+  if (!S.nacteno) { kde.innerHTML = '<p>Typy se ukládají do souboru ' + SOUBOR_VSCODE + ' v repozitáři. Nejdřív nastavte a načtěte repozitář.</p>'; return; }
+  const prac = kde._prac || (kde._prac = JSON.parse(JSON.stringify(typyPoznamek())));
+  if (kde._vybrany == null) kde._vybrany = prac.length ? 0 : -1;
+  const sel = prac[kde._vybrany];
+  const pocetPoznamek = id => seznamPoznamek().filter(p => String(p.fm.type || '') === id).length;
+  let html = '<p class="meta">Typ poznámky je hodnota <code>type</code> ve front matter. Definice se ukládají do <code>' + SOUBOR_VSCODE + '</code> (klíč <code>foamweb.typy</code>), takže platí pro každého, kdo s repozitářem pracuje, a Foam ve VS Code je nechá být.' +
+    (vscodeMaKomentare() ? ' Pozor: komentáře v tomto souboru se při uložení typů ztratí.' : '') + '</p>' +
+    '<h3 id="typy-seznam-nadpis">Typy</h3>' +
+    (prac.length ? '<ul class="vysledky" id="typy-seznam" aria-labelledby="typy-seznam-nadpis">' + prac.map((t, i) => '<li><a href="#" data-typ="' + i + '"' + (i === kde._vybrany ? ' aria-current="true"' : '') + '>' +
+      esc(t.nazev || t.id || '(bez názvu)') + ' <span class="meta">(' + esc(t.id || '?') + ', vlastností ' + (t.vlastnosti || []).length + ', poznámek ' + pocetPoznamek(t.id) + ')</span></a></li>').join('') + '</ul>' : '<p class="meta">Zatím žádný typ.</p>') +
+    '<div class="skupina-tlacitek"><button type="button" id="typ-novy">Nový typ</button></div>';
+  if (sel) {
+    html += '<section aria-labelledby="typ-nadpis"><h3 id="typ-nadpis" tabindex="-1">Typ: ' + esc(sel.nazev || sel.id || 'nový') + '</h3>' +
+      '<label for="typ-nazev">Název</label><input type="text" id="typ-nazev" value="' + esc(sel.nazev || '') + '">' +
+      '<label for="typ-id">Hodnota type ve front matter (malými písmeny, bez mezer)</label><input type="text" id="typ-id" value="' + esc(sel.id || '') + '" spellcheck="false">' +
+      '<h4>Vlastnosti</h4>' +
+      (sel.vlastnosti.length ? '' : '<p class="meta">Typ zatím nemá žádnou vlastnost.</p>') +
+      sel.vlastnosti.map((v, j) => '<fieldset class="vlastnost" data-vlastnost="' + j + '"><legend>Vlastnost ' + (j + 1) + ': ' + esc(v.nazev || v.klic || 'nová') + '</legend>' +
+        '<label for="v-nazev-' + j + '">Název</label><input type="text" id="v-nazev-' + j + '" data-pole="nazev" value="' + esc(v.nazev || '') + '">' +
+        '<label for="v-klic-' + j + '">Klíč ve front matter</label><input type="text" id="v-klic-' + j + '" data-pole="klic" value="' + esc(v.klic || '') + '" spellcheck="false">' +
+        '<label for="v-druh-' + j + '">Druh hodnoty</label><select id="v-druh-' + j + '" data-pole="druh">' + Object.entries(DRUHY_VLASTNOSTI).map(([k, n]) => '<option value="' + k + '"' + ((v.druh || 'text') === k ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' +
+        '<div' + ((v.druh || 'text') === 'vyber' ? '' : ' hidden') + ' data-jen-vyber><label for="v-hodnoty-' + j + '">Povolené hodnoty (jedna na řádek)</label><textarea id="v-hodnoty-' + j + '" data-pole="hodnoty" rows="4">' + esc((v.hodnoty || []).join('\n')) + '</textarea></div>' +
+        '<label for="v-vychozi-' + j + '">Výchozí hodnota pro novou poznámku (nepovinné)</label><input type="text" id="v-vychozi-' + j + '" data-pole="vychozi" value="' + esc(v.vychozi == null ? '' : String(v.vychozi)) + '">' +
+        '<div class="skupina-tlacitek"><button type="button" data-akce="nahoru"' + (j === 0 ? ' disabled' : '') + '>Posunout nahoru</button><button type="button" data-akce="dolu"' + (j === sel.vlastnosti.length - 1 ? ' disabled' : '') + '>Posunout dolů</button><button type="button" data-akce="odebrat">Odebrat vlastnost</button></div>' +
+        '</fieldset>').join('') +
+      '<div class="skupina-tlacitek"><button type="button" id="typ-pridat">Přidat vlastnost</button></div>' +
+      '<div class="skupina-tlacitek"><button type="button" class="primarni" id="typy-ulozit">Uložit typy</button><button type="button" id="typ-smazat" class="nebezpeci">Smazat typ</button></div>' +
+      '</section>';
+  }
+  kde.innerHTML = html;
+  // průběžně přepisovat pracovní kopii z formuláře
+  const prevezmi = () => {
+    if (!sel) return;
+    if ($('#typ-nazev', kde)) sel.nazev = $('#typ-nazev', kde).value.trim();
+    if ($('#typ-id', kde)) sel.id = $('#typ-id', kde).value.trim();
+    $$('fieldset[data-vlastnost]', kde).forEach(fs => {
+      const v = sel.vlastnosti[Number(fs.dataset.vlastnost)];
+      $$('[data-pole]', fs).forEach(el => {
+        const k = el.dataset.pole;
+        if (k === 'hodnoty') v.hodnoty = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+        else v[k] = el.value.trim();
+      });
+      if (v.druh !== 'vyber') delete v.hodnoty;
+      if (v.vychozi === '') delete v.vychozi;
+    });
+  };
+  const prekresli = (fokusId, hlaska) => {
+    kresliKartuTypu(kde);
+    const el = fokusId && document.getElementById(fokusId);
+    if (el) el.focus();
+    if (hlaska) ohlas(hlaska);
+  };
+  kde.oninput = kde.onchange = ev => {
+    prevezmi();
+    if (ev.target.dataset && ev.target.dataset.pole === 'druh') {
+      const fs = ev.target.closest('fieldset');
+      $('[data-jen-vyber]', fs).hidden = ev.target.value !== 'vyber';
+    }
+  };
+  $$('#typy-seznam a', kde).forEach(a => { a.onclick = ev => { ev.preventDefault(); prevezmi(); kde._vybrany = Number(a.dataset.typ); prekresli('typ-nadpis'); }; });
+  if ($('#typy-seznam', kde)) sipkyVSeznamu($('#typy-seznam', kde));
+  $('#typ-novy', kde).onclick = () => {
+    prevezmi();
+    prac.push({ id: '', nazev: '', vlastnosti: [] });
+    kde._vybrany = prac.length - 1;
+    prekresli('typ-nazev', 'Nový typ, vyplňte název.');
+  };
+  if (!sel) return;
+  // identifikátor se předvyplní z názvu, dokud ho nikdo nepsal
+  $('#typ-nazev', kde).addEventListener('input', () => {
+    const idPole = $('#typ-id', kde);
+    if (!idPole.dataset.rucne) { idPole.value = bezDiakritiky($('#typ-nazev', kde).value).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); prevezmi(); }
+  });
+  $('#typ-id', kde).addEventListener('input', ev => { ev.target.dataset.rucne = '1'; });
+  if (sel.id) $('#typ-id', kde).dataset.rucne = '1';
+  $('#typ-pridat', kde).onclick = () => {
+    prevezmi();
+    sel.vlastnosti.push({ klic: '', nazev: '', druh: 'text' });
+    prekresli('v-nazev-' + (sel.vlastnosti.length - 1), 'Přidána vlastnost ' + sel.vlastnosti.length + '.');
+  };
+  $$('fieldset[data-vlastnost]', kde).forEach(fs => {
+    const j = Number(fs.dataset.vlastnost);
+    // klíč se předvyplní z názvu
+    $('[data-pole="nazev"]', fs).addEventListener('input', () => {
+      const k = $('[data-pole="klic"]', fs);
+      if (!k.dataset.rucne) { k.value = bezDiakritiky($('[data-pole="nazev"]', fs).value).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); prevezmi(); }
+    });
+    const klicPole = $('[data-pole="klic"]', fs);
+    klicPole.addEventListener('input', () => { klicPole.dataset.rucne = '1'; });
+    if (sel.vlastnosti[j].klic) klicPole.dataset.rucne = '1';
+    $$('[data-akce]', fs).forEach(b => {
+      b.onclick = () => {
+        prevezmi();
+        const a = b.dataset.akce, v = sel.vlastnosti;
+        if (a === 'nahoru' && j > 0) { [v[j - 1], v[j]] = [v[j], v[j - 1]]; prekresli('v-nazev-' + (j - 1), 'Posunuto nahoru, nyní ' + j + '. vlastnost.'); }
+        else if (a === 'dolu' && j < v.length - 1) { [v[j + 1], v[j]] = [v[j], v[j + 1]]; prekresli('v-nazev-' + (j + 1), 'Posunuto dolů, nyní ' + (j + 2) + '. vlastnost.'); }
+        else if (a === 'odebrat') { v.splice(j, 1); prekresli(v.length ? 'v-nazev-' + Math.max(0, j - 1) : 'typ-pridat', 'Vlastnost odebrána.'); }
+      };
+    });
+  });
+  $('#typ-smazat', kde).onclick = () => {
+    prevezmi();
+    const n = pocetPoznamek(sel.id);
+    if (!confirm('Smazat typ ' + (sel.nazev || sel.id) + '?' + (n ? ' ' + n + ' poznámek si hodnotu type ponechá, jen přijde o definici.' : '') + ' Změna se projeví po uložení typů.')) return;
+    prac.splice(kde._vybrany, 1);
+    kde._vybrany = prac.length ? 0 : -1;
+    prekresli('typ-novy', 'Typ odebrán, uložte typy.');
+  };
+  $('#typy-ulozit', kde).onclick = () => {
+    prevezmi();
+    // kontrola
+    const chyby = [];
+    const idcka = new Set();
+    prac.forEach((t, i) => {
+      const jm = t.nazev || t.id || ('typ ' + (i + 1));
+      if (!t.id) chyby.push('Typ ' + jm + ' nemá hodnotu type.');
+      else if (!/^[\p{L}\p{N}_-]+$/u.test(t.id)) chyby.push('Hodnota type „' + t.id + '“ smí obsahovat jen písmena, číslice, pomlčku a podtržítko.');
+      else if (idcka.has(t.id)) chyby.push('Hodnota type „' + t.id + '“ je použitá dvakrát.');
+      idcka.add(t.id);
+      const klice = new Set();
+      t.vlastnosti.forEach((v, j) => {
+        if (!v.klic) chyby.push(jm + ': vlastnost ' + (j + 1) + ' nemá klíč.');
+        else if (VYHRAZENE_KLICE.includes(v.klic)) chyby.push(jm + ': klíč „' + v.klic + '“ je vyhrazený.');
+        else if (klice.has(v.klic)) chyby.push(jm + ': klíč „' + v.klic + '“ je použitý dvakrát.');
+        klice.add(v.klic);
+        if (v.druh === 'vyber' && !(v.hodnoty || []).length) chyby.push(jm + ': vlastnost ' + (v.nazev || v.klic) + ' je výběr bez hodnot.');
+      });
+    });
+    if (chyby.length) { stavVKarte(kde, chyby); return; }
+    // přejmenovaný typ: nabídnout přepsání v poznámkách
+    const puvodni = typyPoznamek();
+    const prejmenovane = [];
+    prac.forEach(t => { const p = t._puvodniId ? puvodni.find(x => x.id === t._puvodniId && x.id !== t.id) : null; if (p) prejmenovane.push([p.id, t.id]); });
+    ulozVscode(o => { o['foamweb.typy'] = prac.map(t => { const c = Object.assign({}, t); delete c._puvodniId; return c; }); });
+    prejmenovane.forEach(([stary, novy]) => {
+      const dotcene = seznamPoznamek().filter(p => String(p.fm.type || '') === stary);
+      if (dotcene.length && confirm('Typ ' + stary + ' se jmenuje nově ' + novy + '. Přepsat hodnotu type i v ' + dotcene.length + ' poznámkách?')) {
+        dotcene.forEach(p => zmenText(p.cesta, zapisVlastnost(S.soubory.get(p.cesta).text, 'type', yamlSkalar(novy))));
+      }
+    });
+    kde._prac = null;
+    prekresli('typy-ulozit', 'Typy uloženy' + (S.nastaveni.autoUlozit ? '.' : ', do repozitáře se zapíšou s ostatními změnami.'));
+    vykresli();
+    naplanujAutoUlozeni();
+  };
+  // zapamatovat původní identifikátory kvůli přejmenování
+  prac.forEach(t => { if (t._puvodniId === undefined) t._puvodniId = t.id; });
+}
+function stavVKarte(kde, chyby) {
+  let el = $('#typy-chyby', kde);
+  if (!el) { el = document.createElement('div'); el.id = 'typy-chyby'; el.className = 'upozorneni chyba'; el.tabIndex = -1; kde.prepend(el); }
+  el.innerHTML = '<p><strong>Typy nejde uložit:</strong></p><ul>' + chyby.map(c => '<li>' + esc(c) + '</li>').join('') + '</ul>';
+  el.focus();
+}
+function dialogNastaveni(karta) {
   const n = S.nastaveni;
   const servery = () => Object.keys(glTokeny()).sort(porovnej);
-  otevriDialog('Nastavení', '<form id="f-nastaveni">' +
+  otevriDialog('Nastavení', '<div role="tablist" aria-label="Části nastavení">' +
+      '<button type="button" role="tab" id="tab-pripojeni" aria-controls="karta-pripojeni">Připojení a tokeny</button>' +
+      '<button type="button" role="tab" id="tab-typy" aria-controls="karta-typy">Typy poznámek</button></div>' +
+    '<div role="tabpanel" id="karta-pripojeni" aria-labelledby="tab-pripojeni">' +
+    '<form id="f-nastaveni">' +
     '<label for="n-adresa">Adresa repozitáře nebo složky (GitHub i GitLab)</label>' +
     '<div style="display:flex;gap:0.4em;flex-wrap:wrap"><input type="url" id="n-adresa" style="flex:1 1 20em" placeholder="https://github.com/vlastnik/repozitar/tree/main/poznamky"><button type="button" id="n-vyplnit">Vyplnit z adresy</button></div>' +
     '<label for="n-poskytovatel">Služba</label><select id="n-poskytovatel"><option value="github"' + (!jeGitlab() ? ' selected' : '') + '>GitHub</option><option value="gitlab"' + (jeGitlab() ? ' selected' : '') + '>GitLab</option></select>' +
@@ -2265,7 +2611,27 @@ function dialogNastaveni() {
     '<h4>GitLab tokeny – jeden na server</h4><ul id="n-gl-seznam"></ul>' +
     '<div style="display:flex;gap:0.4em;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 12em"><label for="n-gl-host">Server</label><input type="text" id="n-gl-host" placeholder="gitlab.com" autocomplete="off" spellcheck="false"></div>' +
     '<div style="flex:2 1 14em"><label for="n-gl-token">Token</label><input type="password" id="n-gl-token" placeholder="glpat-…" autocomplete="off"></div><button type="button" id="n-gl-ulozit">Uložit token</button></div>' +
-    '</section>', d => {
+    '</section></div>' +
+    '<div role="tabpanel" id="karta-typy" aria-labelledby="tab-typy" hidden></div>', d => {
+    // karty: šipky vlevo/vpravo, Home/End, aktivní karta jediná v pořadí Tab
+    const karty = $$('[role="tab"]', d);
+    const vyberKartu = (tab, fokus) => {
+      karty.forEach(t => { const ano = t === tab; t.setAttribute('aria-selected', String(ano)); t.tabIndex = ano ? 0 : -1; document.getElementById(t.getAttribute('aria-controls')).hidden = !ano; });
+      if (tab.id === 'tab-typy') kresliKartuTypu($('#karta-typy', d));
+      if (fokus) tab.focus();
+    };
+    karty.forEach((t, i) => {
+      t.onclick = () => vyberKartu(t, true);
+      t.onkeydown = ev => {
+        let k = null;
+        if (ev.key === 'ArrowRight') k = karty[(i + 1) % karty.length];
+        if (ev.key === 'ArrowLeft') k = karty[(i - 1 + karty.length) % karty.length];
+        if (ev.key === 'Home') k = karty[0];
+        if (ev.key === 'End') k = karty[karty.length - 1];
+        if (k) { ev.preventDefault(); vyberKartu(k, true); }
+      };
+    });
+    vyberKartu(karta === 'typy' ? $('#tab-typy', d) : $('#tab-pripojeni', d), false);
     const prepniPoskytovatele = () => {
       const gitlab = $('#n-poskytovatel', d).value === 'gitlab';
       $('#n-gl-server-obal', d).hidden = !gitlab;
@@ -2326,7 +2692,7 @@ function dialogNastaveni() {
       vykresli();
       ohlas('Nastavení uloženo.');
     };
-    $('#n-adresa', d).focus();
+    if (karta === 'typy') $('#tab-typy', d).focus(); else $('#n-adresa', d).focus();
   });
 }
 function slozkyPoznamek() {
@@ -2399,6 +2765,7 @@ function dialogNovaPoznamka(predvyplnit) {
     '<label for="nova-slozka">Složka</label><select id="nova-slozka">' + sl.map(s => '<option value="' + esc(s) + '"' + (s === vychoziSlozka ? ' selected' : '') + '>' + esc(s || '(kořen)') + '</option>').join('') +
       (vychoziSlozka && !sl.includes(vychoziSlozka) ? '<option value="' + esc(vychoziSlozka) + '" selected>' + esc(vychoziSlozka) + '</option>' : '') + '</select>' +
     '<label for="nova-nova-slozka">Nebo nová podsložka (nepovinné)</label><input type="text" id="nova-nova-slozka">' +
+    (typyPoznamek().length ? '<label for="nova-typ">Typ</label><select id="nova-typ"><option value="">Bez typu</option>' + typyPoznamek().map(t => '<option value="' + esc(t.id) + '"' + (predvyplnit.typ === t.id ? ' selected' : '') + '>' + esc(t.nazev || t.id) + '</option>').join('') + '</select>' : '') +
     '<label for="nova-sablona">Šablona</label><select id="nova-sablona"><option value="">Bez šablony</option>' + sb.map((s, i) => '<option value="' + i + '">' + esc(s.nazev) + (s.popis ? ' – ' + esc(s.popis) : '') + '</option>').join('') + '</select>' +
     (sb.length ? '' : '<p class="meta">Šablony se načítají ze složky ' + SLOZKA_SABLON + '.</p>') +
     '<div class="skupina-tlacitek"><button type="submit" class="primarni">Vytvořit</button><button type="button" id="nova-zrusit">Zrušit</button></div></form>', d => {
@@ -2416,7 +2783,9 @@ function dialogNovaPoznamka(predvyplnit) {
       if (sablona && sablona.filepath) cesta = normalizujCestu(rozbalPromenne(sablona.filepath, prom).replace(/^\/+/, ''));
       else cesta = (slozka ? slozka + '/' : '') + bezpecnyNazevSouboru(predvyplnit.soubor || nazev) + '.md';
       if (!/\.md$/i.test(cesta)) cesta += '.md';
-      const text = predvyplnit.text != null ? textZeSablony(null, prom).replace(/\n*$/, '\n\n') + predvyplnit.text + '\n' : textZeSablony(sablona, prom);
+      let text = predvyplnit.text != null ? textZeSablony(null, prom).replace(/\n*$/, '\n\n') + predvyplnit.text + '\n' : textZeSablony(sablona, prom);
+      const typId = $('#nova-typ', d) ? $('#nova-typ', d).value : '';
+      if (typId) text = pouzijTyp(text, typId);
       if (!vytvorPoznamku(cesta, text)) { ohlas('Poznámka ' + cesta + ' už existuje.'); return; }
       zavriDialog();
       if (predvyplnit.poVytvoreni) { predvyplnit.poVytvoreni(S.poznamky.get(cesta)); return; }
@@ -2580,7 +2949,7 @@ function prejmenujPoznamku(stara, nova, volby) {
   });
   // 3) title a první nadpis
   const f = S.soubory.get(stara);
-  if (volby.title != null && volby.title !== stary.fm.title) f.text = nastavVlastnost(f.text, 'title', volby.title);
+  if (volby.title != null && volby.title !== stary.fm.title) f.text = zapisVlastnost(f.text, 'title', yamlSkalar(volby.title));
   if (volby.nadpis) f.text = f.text.replace(/^(#\s+)(.*)$/m, (m, h) => h + volby.nadpis);
   // 4) přesun souboru
   if (nova !== stara) {
@@ -2724,6 +3093,8 @@ const PRIKAZY = [
   { nazev: 'Denní poznámka', klavesa: 'D', akce: denniPoznamka },
   { nazev: 'Přejít na poznámku', klavesa: 'G', akce: () => dialogVyberPoznamky('otevrit') },
   { nazev: 'Upravit otevřenou poznámku', klavesa: 'E', akce: () => zahajUpravu(), kdy: () => !!S.otevrena },
+  { nazev: 'Upravit vlastnosti a typ poznámky', klavesa: 'V', akce: () => dialogVlastnosti(S.otevrena), kdy: () => !!S.otevrena && S.rezim !== 'uprava' },
+  { nazev: 'Typy poznámek', akce: () => dialogNastaveni('typy') },
   { nazev: 'Přejmenovat nebo přesunout poznámku', klavesa: 'R', akce: () => dialogPrejmenovat(S.otevrena), kdy: () => !!S.otevrena },
   { nazev: 'Historie poznámky', klavesa: 'H', akce: () => dialogHistorie(S.otevrena), kdy: () => !!S.otevrena },
   { nazev: 'Revize změn (CriticMarkup)', akce: () => dialogRevize(S.otevrena), kdy: () => !!S.otevrena },
@@ -2766,7 +3137,7 @@ function dialogNapoveda() {
   const radky = [
     ['Kdekoli mimo textová pole', ''],
     ['N', 'nová poznámka'], ['D', 'denní poznámka'], ['G', 'přejít na poznámku'], ['E', 'upravit otevřenou poznámku'],
-    ['R', 'přejmenovat nebo přesunout'], ['H', 'historie poznámky'], ['/', 'hledat'], ['1 až 5', 'boční panely'], ['0', 'přejít na obsah'],
+    ['V', 'upravit vlastnosti a typ poznámky'], ['R', 'přejmenovat nebo přesunout'], ['H', 'historie poznámky'], ['/', 'hledat'], ['1 až 5', 'boční panely'], ['0', 'přejít na obsah'],
     ['F1 nebo Ctrl+Shift+P', 'paleta příkazů'], ['Ctrl+S', 'uložit vše do repozitáře'], ['?', 'tato nápověda'],
     ['V bočním panelu', ''],
     ['Šipky nahoru a dolů', 'předchozí a další položka'], ['Šipka doprava', 'rozbalit složku, podruhé do ní vstoupit'], ['Šipka doleva', 'sbalit složku, nebo přejít na nadřazenou'],
