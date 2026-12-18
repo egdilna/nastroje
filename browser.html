@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prohlížeč HTML z repozitáře</title>
+<style>
+html,body{height:100%;margin:0}
+body{font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5;color:#1a1a1a;background:#fff}
+#start,#chyba,#ladeni{padding:1rem 1.5rem}
+#start[hidden],#chyba[hidden],#ladeni[hidden],#stranka[hidden]{display:none}
+label{display:block;font-weight:600;margin:.75rem 0 .25rem}
+input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:.5rem;font:inherit;border:1px solid #767676;border-radius:4px}
+button{margin-top:.75rem;padding:.5rem 1rem;font:inherit;border:1px solid #2362a2;background:#2362a2;color:#fff;border-radius:4px;cursor:pointer}
+button.vedlejsi{background:#fff;color:#2362a2}
+code{background:#f1f1f1;padding:0 .25rem;border-radius:3px}
+#chyba{color:#b3001b}
+#stranka{display:block;width:100%;height:100%;border:0}
+</style>
+</head>
+<body>
+<main id="start" hidden>
+<h1>Prohlížeč HTML z repozitáře</h1>
+<form id="f-otevrit">
+<label for="i-cesta">Cesta k HTML souboru</label>
+<input type="text" id="i-cesta" autocomplete="off" spellcheck="false" aria-describedby="napoveda">
+<p id="napoveda">GitHub: <code>vlastnik/repozitar/cesta/soubor.html</code>. GitLab: <code>server/skupina/projekt/-/cesta/soubor.html</code>. Lze vložit i adresu souboru zkopírovanou z prohlížeče. Odkaz na stránku pak je <code>browser.html?f=cesta</code>, větev volitelně <code>&amp;ref=vetev</code>.</p>
+<button type="submit">Zobrazit</button>
+</form>
+<h2>Tokeny</h2>
+<p>Tokeny jsou společné s DKM a ostatními nástroji na této adrese. Ukládají se jen v tomto prohlížeči.</p>
+<form id="f-github">
+<label for="i-gh">GitHub token</label>
+<input type="password" id="i-gh" autocomplete="off">
+<button type="submit">Uložit GitHub token</button>
+<button type="button" class="vedlejsi" id="b-gh-smazat">Smazat GitHub token</button>
+</form>
+<form id="f-gitlab">
+<label for="i-gl-server">GitLab server</label>
+<input type="text" id="i-gl-server" autocomplete="off" spellcheck="false" placeholder="gitlab.com">
+<label for="i-gl">GitLab token pro tento server</label>
+<input type="password" id="i-gl" autocomplete="off">
+<button type="submit">Uložit GitLab token</button>
+<button type="button" class="vedlejsi" id="b-gl-smazat">Smazat GitLab token</button>
+</form>
+<p id="stav" role="status" aria-live="polite"></p>
+</main>
+<div id="chyba" role="alert" hidden></div>
+<iframe id="stranka" hidden sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" title="Načítám stránku"></iframe>
+<section id="ladeni" hidden aria-label="Ladicí výpis"><h2>Ladicí výpis</h2><ol id="ladeni-seznam"></ol></section>
+<script>
+'use strict';
+/* Klíče jsou tytéž jako v DKM (dkm/index.html) — tokeny se sdílejí v rámci originu. */
+const SK_GHTOKEN='dkm-github-token',SK_GLTOKENS='dkm-gitlab-tokens',SK_LS_PREFIX='browser-ls:';
+const GL_VYCHOZI_SERVER='gitlab.com';
+const parametry=new URLSearchParams(location.search);
+const LADENI=parametry.get('debug')==='1';
+const $=id=>document.getElementById(id);
+
+function dbg(m,chyba){
+if(!LADENI)return;
+$('ladeni').hidden=false;
+const li=document.createElement('li');li.textContent=(chyba?'CHYBA: ':'')+m;$('ladeni-seznam').appendChild(li);
+}
+function ukazChybu(m){$('chyba').hidden=false;$('chyba').textContent=m;$('stranka').hidden=true}
+
+/* ---------- tokeny (stejné funkce jako v DKM) ---------- */
+function ghToken(){try{return localStorage.getItem(SK_GHTOKEN)||''}catch(e){return''}}
+function ghSetToken(v){if(v)localStorage.setItem(SK_GHTOKEN,v);else localStorage.removeItem(SK_GHTOKEN)}
+function glTokeny(){try{const o=JSON.parse(localStorage.getItem(SK_GLTOKENS)||'{}');return(o&&typeof o==='object'&&!Array.isArray(o))?o:{}}catch(e){return{}}}
+function glToken(host){return glTokeny()[String(host||'').trim().toLowerCase()]||''}
+function glSetToken(host,v){
+host=String(host||'').trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');
+if(!host)return;
+const o=glTokeny();
+if(v)o[host]=v;else delete o[host];
+if(Object.keys(o).length)localStorage.setItem(SK_GLTOKENS,JSON.stringify(o));else localStorage.removeItem(SK_GLTOKENS);
+}
+
+/* ---------- rozbor cesty ---------- */
+function dek(x){try{return decodeURIComponent(x)}catch(e){return x}}
+function rozeberCestu(p,ref){
+let s=String(p||'').trim().replace(/[?#].*$/,'');
+if(!s)return null;
+let schema='https';
+const m=s.match(/^(https?):\/\//i);
+if(m){schema=m[1].toLowerCase();s=s.slice(m[0].length)}
+const i=s.indexOf('/-/');
+if(i>=0){
+const pred=s.slice(0,i).split('/').filter(Boolean);
+let za=s.slice(i+3).split('/').filter(Boolean).map(dek);
+let host=GL_VYCHOZI_SERVER;
+if(pred.length&&(/[.:]/.test(pred[0])||pred[0]==='localhost'))host=pred.shift().toLowerCase();
+if(pred.length<2)return null;
+let vetev=ref||'';
+if(za.length>2&&(za[0]==='blob'||za[0]==='raw')){if(!vetev)vetev=za[1];za=za.slice(2)}
+if(!za.length)return null;
+return{druh:'gitlab',schema:schema,host:host,projekt:pred.map(dek).join('/'),cesta:za.join('/'),vetev:vetev};
+}
+let casti=s.split('/').filter(Boolean).map(dek);
+let vetev=ref||'';
+if(/^(www\.)?github\.com$/i.test(casti[0]||'')){
+casti=casti.slice(1);
+if(casti.length>4&&(casti[2]==='blob'||casti[2]==='raw')){if(!vetev)vetev=casti[3];casti=casti.slice(0,2).concat(casti.slice(4))}
+}else if(/^raw\.githubusercontent\.com$/i.test(casti[0]||'')){
+casti=casti.slice(1);
+if(casti.length>3){if(!vetev)vetev=casti[2];casti=casti.slice(0,2).concat(casti.slice(3))}
+}
+if(casti.length<3)return null;
+return{druh:'github',vlastnik:casti[0],repo:casti[1],cesta:casti.slice(2).join('/'),vetev:vetev};
+}
+function zapisCestu(z){
+return z.druh==='gitlab'
+?(z.schema==='http'?'http://':'')+(z.host===GL_VYCHOZI_SERVER?'':z.host+'/')+z.projekt+'/-/'+z.cesta
+:z.vlastnik+'/'+z.repo+'/'+z.cesta;
+}
+function klicRepa(z){return z.druh==='gitlab'?z.host+'/'+z.projekt:'github.com/'+z.vlastnik+'/'+z.repo}
+function encCesta(c){return c.split('/').map(encodeURIComponent).join('/')}
+
+/* ---------- čtení souboru přes API ---------- */
+function nactiBajty(z,cesta){
+let url,hl={};
+if(z.druh==='github'){
+url='https://api.github.com/repos/'+encodeURIComponent(z.vlastnik)+'/'+encodeURIComponent(z.repo)+'/contents/'+encCesta(cesta)+(z.vetev?'?ref='+encodeURIComponent(z.vetev):'');
+hl.Accept='application/vnd.github.raw';
+const tk=ghToken();if(tk)hl.Authorization='token '+tk;
+}else{
+url=z.schema+'://'+z.host+'/api/v4/projects/'+encodeURIComponent(z.projekt)+'/repository/files/'+encodeURIComponent(cesta)+'/raw'+(z.vetev?'?ref='+encodeURIComponent(z.vetev):'');
+const tk=glToken(z.host);if(tk)hl['PRIVATE-TOKEN']=tk;
+}
+dbg('GET '+url);
+return fetch(url,{headers:hl,cache:'no-store'}).then(r=>{
+if(!r.ok){
+const e=new Error(r.status===404?'Soubor nebyl nalezen, nebo k němu token nemá přístup (HTTP 404): '+cesta
+:r.status===401?'Token je neplatný nebo vypršel (HTTP 401).'
+:r.status===403?'Přístup odepřen nebo vyčerpán limit dotazů (HTTP 403).'
+:'Načtení selhalo (HTTP '+r.status+'): '+cesta);
+e.status=r.status;throw e;
+}
+return r.arrayBuffer();
+},()=>{throw new Error('Server '+(z.druh==='github'?'api.github.com':z.host)+' neodpověděl, nebo požadavek zablokovalo CORS (u vlastního GitLabu ověřte VPN a povolení přístupu k místní síti).')});
+}
+function nactiText(z,cesta){return nactiBajty(z,cesta).then(b=>new TextDecoder('utf-8').decode(b))}
+
+/* ---------- relativní cesty ---------- */
+function jeRelativni(u){u=String(u||'').trim();return !!u&&!/^[a-z][a-z0-9+.-]*:/i.test(u)&&!u.startsWith('//')&&!u.startsWith('#')}
+function vyres(zaklad,rel){
+const u=new URL(rel,'https://repo.invalid/'+encCesta(zaklad));
+return{cesta:dek(u.pathname.slice(1)),hash:u.hash};
+}
+const MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',avif:'image/avif',ico:'image/x-icon',bmp:'image/bmp',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',mp4:'video/mp4',webm:'video/webm',css:'text/css',js:'text/javascript',mjs:'text/javascript',json:'application/json',html:'text/html',htm:'text/html',txt:'text/plain',md:'text/markdown',xml:'application/xml',pdf:'application/pdf',csv:'text/csv'};
+function mime(c){const m=String(c).toLowerCase().match(/\.([a-z0-9]+)$/);return(m&&MIME[m[1]])||'application/octet-stream'}
+function bajtyDoBase64(b){b=new Uint8Array(b);let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)}
+function dataUri(z,cesta){return nactiBajty(z,cesta).then(b=>'data:'+mime(cesta)+';base64,'+bajtyDoBase64(b))}
+
+/* url(...) v CSS přepíše na data URI, cesty vůči souboru se stylem. */
+function prepisCss(z,css,zaklad){
+const re=/url\(\s*(['"]?)([^'")]+)\1\s*\)/g;const nalezy=[];let m;
+while((m=re.exec(css)))if(jeRelativni(m[2]))nalezy.push(m[2]);
+const jedinecne=[...new Set(nalezy)];
+return Promise.all(jedinecne.map(u=>dataUri(z,vyres(zaklad,u).cesta).then(d=>[u,d],e=>{dbg('CSS '+u+': '+e.message,true);return[u,null]}))).then(dvojice=>{
+const mapa=new Map(dvojice.filter(x=>x[1]));
+return css.replace(re,(cele,q,u)=>mapa.has(u)?'url("'+mapa.get(u)+'")':cele);
+});
+}
+
+/* Relativní styly, skripty a obrázky se vloží přímo do stránky — v sandboxu nemají odkud se načíst. */
+function vlozZdroje(z,doc,cesta){
+const ulohy=[];
+doc.querySelectorAll('script[src]').forEach(el=>{const u=el.getAttribute('src');if(!jeRelativni(u))return;
+ulohy.push(nactiText(z,vyres(cesta,u).cesta).then(t=>{el.removeAttribute('src');el.textContent=t.replace(/<\/script/gi,'<\\/script')},e=>dbg('Skript '+u+': '+e.message,true)))});
+doc.querySelectorAll('link[rel~="stylesheet"][href]').forEach(el=>{const u=el.getAttribute('href');if(!jeRelativni(u))return;
+const c=vyres(cesta,u).cesta;
+ulohy.push(nactiText(z,c).then(t=>prepisCss(z,t,c)).then(t=>{const st=doc.createElement('style');if(el.media)st.media=el.media;st.textContent=t;el.replaceWith(st)},e=>dbg('Styl '+u+': '+e.message,true)))});
+doc.querySelectorAll('style').forEach(el=>{ulohy.push(prepisCss(z,el.textContent,cesta).then(t=>{el.textContent=t}))});
+[['img','src'],['source','src'],['audio','src'],['video','src'],['video','poster'],['track','src'],['input[type=image]','src'],['link[rel~="icon"]','href'],['image','href']].forEach(([sel,atr])=>{
+doc.querySelectorAll(sel+'['+atr+']').forEach(el=>{const u=el.getAttribute(atr);if(!jeRelativni(u))return;
+ulohy.push(dataUri(z,vyres(cesta,u).cesta).then(d=>el.setAttribute(atr,d),e=>dbg(sel+' '+u+': '+e.message,true)))})});
+return Promise.all(ulohy);
+}
+
+/* ---------- skript vkládaný do stránky ---------- */
+function shim(ls,hash){
+return '(function(){'
++'var P=parent,LS='+JSON.stringify(ls).replace(/</g,'\\u003c')+',H='+JSON.stringify(hash||'')+';'
++'function S(d,ulozit){var o=d||{},t=null;function sync(){if(!ulozit)return;clearTimeout(t);t=setTimeout(function(){P.postMessage({gw:"ls",data:o},"*")},300)}'
++'return{get length(){return Object.keys(o).length},key:function(i){return Object.keys(o)[i]||null},getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(o,k)?o[k]:null},'
++'setItem:function(k,v){o[String(k)]=String(v);sync()},removeItem:function(k){delete o[String(k)];sync()},clear:function(){o={};sync()}}}'
++'function def(obj,n,v){try{Object.defineProperty(obj,n,{configurable:true,get:function(){return v}})}catch(e){}}'
++'def(window,"localStorage",S(LS,true));def(window,"sessionStorage",S({},false));'
++'try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return""},set:function(){}})}catch(e){}'
++'var cek={},seq=0,of=window.fetch;'
++'window.fetch=function(v,i){var u=typeof v==="string"?v:(v&&v.url)||String(v);'
++'if(/^[a-z][a-z0-9+.-]*:/i.test(u)||u.indexOf("//")===0)return of.apply(this,arguments);'
++'return new Promise(function(res,rej){var id=++seq;cek[id]={res:res,rej:rej};P.postMessage({gw:"fetch",id:id,url:u},"*")})};'
++'addEventListener("message",function(e){if(e.source!==P||!e.data||e.data.gw!=="fetchRes")return;var c=cek[e.data.id];if(!c)return;delete cek[e.data.id];'
++'if(e.data.chyba&&!e.data.status)c.rej(new TypeError(e.data.chyba));else c.res(new Response(e.data.buf||null,{status:e.data.status||200,headers:{"Content-Type":e.data.typ||"application/octet-stream"}}))});'
++'document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;'
++'var h=a.getAttribute("href")||"";if(!h||h.charAt(0)==="#"||/^(javascript|mailto|tel|data|blob):/i.test(h))return;'
++'if(a.hasAttribute("download"))return;'
++'e.preventDefault();P.postMessage({gw:"nav",href:h,novy:a.target==="_blank"||e.ctrlKey||e.metaKey||e.shiftKey},"*")});'
++'function titulek(){P.postMessage({gw:"title",title:document.title},"*")}'
++'document.addEventListener("DOMContentLoaded",function(){titulek();var t=document.querySelector("title");if(t)new MutationObserver(titulek).observe(t,{childList:true,characterData:true,subtree:true});'
++'if(H){try{location.hash=H}catch(e){}}});'
++'})();';
+}
+
+/* ---------- zobrazení ---------- */
+let soubor=null;
+function lsKlic(){return SK_LS_PREFIX+klicRepa(soubor)}
+function lsNacti(){try{const o=JSON.parse(localStorage.getItem(lsKlic())||'{}');return o&&typeof o==='object'?o:{}}catch(e){return{}}}
+
+function zobraz(z){
+soubor=z;
+document.title='Načítám '+z.cesta;
+nactiText(z,z.cesta).then(html=>{
+const doc=new DOMParser().parseFromString(html,'text/html');
+return vlozZdroje(z,doc,z.cesta).then(()=>{
+const sc=doc.createElement('script');sc.textContent=shim(lsNacti(),location.hash.slice(1));
+const head=doc.head||doc.documentElement;head.insertBefore(sc,head.firstChild);
+const titul=(doc.title||'').trim()||z.cesta.split('/').pop();
+document.title=titul;
+const ifr=$('stranka');
+ifr.title=titul;
+ifr.srcdoc='<!DOCTYPE html>\n'+doc.documentElement.outerHTML;
+ifr.hidden=false;
+ifr.addEventListener('load',()=>{try{ifr.focus()}catch(e){}},{once:true});
+dbg('Zobrazeno: '+z.cesta+' ('+html.length+' znaků)');
+});
+}).catch(e=>{dbg(e.message,true);ukazChybu(e.message)});
+}
+
+function odkazNa(cesta,hash){
+const q=new URLSearchParams();
+q.set('f',zapisCestu(Object.assign({},soubor,{cesta:cesta})));
+if(soubor.vetev)q.set('ref',soubor.vetev);
+if(LADENI)q.set('debug','1');
+return location.pathname+'?'+q.toString()+(hash||'');
+}
+
+addEventListener('message',e=>{
+const ifr=$('stranka');
+if(!soubor||e.source!==ifr.contentWindow||!e.data||typeof e.data!=='object')return;
+const d=e.data;
+if(d.gw==='title'){const t=String(d.title||'').trim();if(t){document.title=t;ifr.title=t}}
+else if(d.gw==='ls'){try{localStorage.setItem(lsKlic(),JSON.stringify(d.data||{}))}catch(x){dbg('Uložení localStorage stránky selhalo: '+x.message,true)}}
+else if(d.gw==='nav'){
+const h=String(d.href||'');
+if(!jeRelativni(h)){if(!/^https?:/i.test(h))return;if(d.novy)window.open(h,'_blank','noopener');else location.href=h;return}
+const r=vyres(soubor.cesta,h);
+if(/\.html?$/i.test(r.cesta)){const u=odkazNa(r.cesta,r.hash);if(d.novy)window.open(u,'_blank','noopener');else location.href=u;return}
+nactiBajty(soubor,r.cesta).then(b=>{window.open(URL.createObjectURL(new Blob([b],{type:mime(r.cesta)})),'_blank','noopener')},x=>ukazChybu(x.message));
+}
+else if(d.gw==='fetch'){
+const src=e.source;
+let c;try{c=vyres(soubor.cesta,String(d.url||'')).cesta}catch(x){src.postMessage({gw:'fetchRes',id:d.id,chyba:x.message},'*');return}
+dbg('fetch ze stránky: '+c);
+nactiBajty(soubor,c).then(b=>src.postMessage({gw:'fetchRes',id:d.id,status:200,typ:mime(c),buf:b},'*',[b]),
+x=>src.postMessage({gw:'fetchRes',id:d.id,status:x.status||0,chyba:x.message},'*'));
+}
+});
+
+/* ---------- start ---------- */
+function start(){
+let f=parametry.get('f');
+const id=parametry.get('id');
+if(!f&&id){try{f=decodeURIComponent(escape(atob(id)))}catch(e){dbg('Parametr id nejde dekódovat',true)}}
+if(f){
+const z=rozeberCestu(f,parametry.get('ref')||'');
+if(z){zobraz(z);return}
+ukazChybu('Cestě nerozumím: '+f);
+}
+$('start').hidden=false;
+const stav=m=>{$('stav').textContent=m};
+$('f-otevrit').addEventListener('submit',e=>{e.preventDefault();const v=$('i-cesta').value.trim();
+const z=rozeberCestu(v,'');if(!z){stav('Cestě nerozumím.');return}
+const q=new URLSearchParams();q.set('f',zapisCestu(z));if(z.vetev)q.set('ref',z.vetev);location.href=location.pathname+'?'+q.toString()});
+$('f-github').addEventListener('submit',e=>{e.preventDefault();ghSetToken($('i-gh').value.trim());$('i-gh').value='';stav('GitHub token uložen.')});
+$('b-gh-smazat').addEventListener('click',()=>{ghSetToken('');stav('GitHub token smazán.')});
+$('f-gitlab').addEventListener('submit',e=>{e.preventDefault();glSetToken($('i-gl-server').value||GL_VYCHOZI_SERVER,$('i-gl').value.trim());$('i-gl').value='';stav('GitLab token uložen.')});
+$('b-gl-smazat').addEventListener('click',()=>{glSetToken($('i-gl-server').value||GL_VYCHOZI_SERVER,'');stav('GitLab token smazán.')});
+$('i-cesta').focus();
+}
+start();
+</script>
+</body>
+</html>
