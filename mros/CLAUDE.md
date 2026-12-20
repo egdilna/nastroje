@@ -406,6 +406,23 @@ a přidá `#os.jenokno`. Pro odečítač i tabulátor zbyde jen to jedno okno. R
 obnovením velikosti, minimalizací, zavřením, uspořádáním oken i otevřením nového okna.
 **Když měníš cokoli kolem oken, volej `izolovatMaximalizovane()`.**
 
+**Okno v popředí skrývá, co je pod ním** (`S.chovani.izolovatOkna`, výchozí zapnuto,
+*Nastavení → Chování*). Důvod: VoiceOver na dotykovém zařízení nahmatá i prvek schovaný
+pod oknem. Mimo maximalizaci `izolovatMaximalizovane()` dá `inert` + `aria-hidden` všem
+oknům kromě okna v popředí (`oknoVPopredi()` — aktivní, jinak nejvýš položené) a z plochy
+jednotlivě těm dlaždicím a prvkům lišty, které nějaké viditelné okno geometricky překrývá
+(`prekryva()`); nezakryté dlaždice zůstávají dostupné. Značka `data-zakryto` hlídá, že se
+odkrývá jen to, co skryla tahle funkce (`skrytPodOknem()`). Přepočet po tažení, změně
+velikosti, posunu plochy a překreslení dělá `izolovatPozdeji()` (jednou za snímek);
+`doPredu()` volá izolaci vždy. Inertní okno nedostane kliknutí, proto `klikMimoOkno()`
+(pointerdown v zachytávací fázi na `#plocha`) dopočítá z geometrie, kam myš mířila,
+a okno vytáhne do popředí. `zobrazitPlochu()` (paleta, hlavní nabídka) schová všechna
+okna do panelu. Šipky mezi dlaždicemi inertní dlaždice přeskakují.
+
+**Načíst znovu z GitHubu** (`nacistZnovu()`, tlačítko ⟳ v patičce panelu, paleta,
+hlavní nabídka) natáhne aktuální soubor bez obnovení stránky; neuložené změny po
+potvrzení nejdřív uloží, a když uložení selže, nenačítá.
+
 Výběr okna a plochy jsou prostá menu (`rychleMenu()` staví okno s `role="menu"`
 přes `polozkaMenu()` a `ozivitMenu()`): položka se vybere, okno jde do popředí
 (skryté se nejdřív obnoví) nebo se přepne plocha, a nabídka se zavře. Správa oken

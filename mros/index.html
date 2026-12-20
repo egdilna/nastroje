@@ -310,6 +310,7 @@ body.prezentace #mrizka>li.soukrome{display:none}
       </div>
     </div>
     <div class="sb-pata" role="toolbar" aria-label="Stav a systémové akce">
+      <button class="o-btn" id="tl-znovu" title="Načíst znovu z GitHubu" aria-label="Načíst znovu z GitHubu">⟳</button>
       <button class="o-btn" id="tl-sync" title="Uložit do GitHubu — pravým tlačítkem nastavení" aria-label="Uložit do GitHubu">☁</button>
       <button class="o-btn" id="tl-nastaveni" title="Nastavení" aria-label="Nastavení">⚙</button>
       <button class="o-btn" id="tl-napoveda" title="Nápověda a zkratky (Shift+F1)" aria-label="Nápověda a zkratky">?</button>
@@ -494,7 +495,7 @@ function novyStav(){
       pismo:"'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif",
       velikost:15, mezera:14, radaVyska:118, vzorTecek:false, panelStav:"plny"
     },
-    chovani:{potvrzovatMazani:true, otviratDvojklikem:false, ukazovatDatum:true, novaOknaKaskada:true, otviratKeCteni:true},
+    chovani:{potvrzovatMazani:true, otviratDvojklikem:false, ukazovatDatum:true, novaOknaKaskada:true, otviratKeCteni:true, izolovatOkna:true},
     github:{repo:"",vetev:"main",cesta:"prostredi.json",token:"",autoUlozit:true},
     nastroje:null,
     stitkyBarvy:{},
@@ -981,6 +982,7 @@ function kreslitPlochu(){
   doplnitPolohu();
   sledovatPolohu();
   tikatHodiny();
+  izolovatPozdeji();
 }
 /* Popisek dlaždice: typ (u aplikace ne), název, stav, štítky a nakonec poloha v mřížce.
    Poloha je až na konci — při chození šipkami je důležitější slyšet nejdřív, na čem jsem. */
@@ -1019,7 +1021,7 @@ function sledovatPolohu(){
   pozorovatelMrizky.observe($("#mrizka"));
 }
 function sousedniDlazdice(od,smer){
-  const vse=$$(".dlazdice"); if(vse.length<2) return;
+  const vse=$$(".dlazdice").filter(x=>!x.inert); if(vse.length<2) return;
   const r=od.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
   let nej=null, nejd=Infinity;
   vse.forEach(x=>{
@@ -1241,7 +1243,7 @@ function zavritOkno(klic){
   w.remove(); izolovatMaximalizovane(); kreslitPanel(); log("Zavřeno okno",klic);
   if(bylMax) ($(".dlazdice")||$("#tl-menu"))?.focus();
 }
-function doPredu(w){ $$(".okno").forEach(x=>x.classList.remove("aktivni")); w.classList.add("aktivni"); w.style.zIndex=++zTop; kreslitPanel(); }
+function doPredu(w){ $$(".okno").forEach(x=>x.classList.remove("aktivni")); w.classList.add("aktivni"); w.style.zIndex=++zTop; izolovatMaximalizovane(); kreslitPanel(); }
 function minimalizovat(w){
   const meloFokus=w.contains(document.activeElement);
   const poradi=$$(".okno").indexOf(w);
@@ -1279,21 +1281,82 @@ function maximalizovat(w){
   izolovatMaximalizovane();
   hlas(bylo?"Okno obnoveno":"Okno maximalizováno — zobrazeno je jen ono");
 }
+/* Co leží pod okny, nesmí být dosažitelné — ani tabulátorem, ani odečítačem, ani prstem
+   s VoiceOverem na dotykovém zařízení, kde se dá „nahmatat" i prvek schovaný pod oknem.
+   Maximalizace: skryje se všechno kromě okna (panel, lišta, plocha, ostatní okna).
+   Okno v popředí (S.chovani.izolovatOkna, výchozí zapnuto): skryjí se ostatní okna
+   a z plochy jen to, co nějaké viditelné okno skutečně překrývá (dlaždice, prvky lišty).
+   Skrývá se přes `inert` + `aria-hidden` a značku data-zakryto, aby se odkrývalo jen
+   to, co skryla tahle funkce. Kliknutí myší do skrytého okna řeší `klikMimoOkno()`. */
+function skrytPodOknem(e,skryt){
+  if(!e) return;
+  if(skryt){ if(!e.dataset.zakryto){ e.setAttribute("aria-hidden","true"); e.inert=true; e.dataset.zakryto="1"; } }
+  else if(e.dataset.zakryto){ e.removeAttribute("aria-hidden"); e.inert=false; delete e.dataset.zakryto; }
+}
+/* Okno v popředí: aktivní viditelné okno, jinak to nejvýš položené (po minimalizaci
+   nebo zavření aktivního se popředí přesune na další okno, ne na plochu pod ním). */
+function oknoVPopredi(){
+  const vid=$$(".okno:not(.min)");
+  if(!vid.length) return null;
+  let a=vid.find(w=>w.classList.contains("aktivni"));
+  if(!a){
+    a=vid.reduce((x,y)=>(+y.style.zIndex||0)>(+x.style.zIndex||0)?y:x);
+    $$(".okno").forEach(x=>x.classList.remove("aktivni")); a.classList.add("aktivni");
+  }
+  return a;
+}
+function prekryva(a,b){ return a.left<b.right-2&&b.left<a.right-2&&a.top<b.bottom-2&&b.top<a.bottom-2; }
 function izolovatMaximalizovane(){
   const max=$(".okno.maximalizovane");
-  const skryt=[$(".lista"),$("#dlazdice-obal"),$("#sidebar"),...$$(".okno").filter(x=>x!==max)];
-  skryt.forEach(e=>{
-    if(!e) return;
-    if(max){
-      if(e.contains(document.activeElement)&&max) { const telo=$(".o-telo",max); telo.setAttribute("tabindex","-1"); telo.focus(); }
-      e.setAttribute("aria-hidden","true"); e.inert=true;
-    } else { e.removeAttribute("aria-hidden"); e.inert=false; }
-  });
+  const izolovat=S.chovani.izolovatOkna!==false;
+  const akt=max||(izolovat?oknoVPopredi():null);
+  const vid=$$(".okno:not(.min)");
+  /* prvky plochy, které se skrývají jednotlivě podle toho, co je pod okny */
+  const prvkyPlochy=[...$$("#mrizka .dlazdice"),...$$(".lista > *:not(.odsun)"),...$$(".lista .odsun > *"),
+    ...$$("#prazdna-plocha > *")];
+  const celky=[$(".lista"),$("#dlazdice-obal"),$("#sidebar")];
+  let kryti=[];
+  if(!max&&akt) kryti=vid.map(w=>w.getBoundingClientRect());
+  /* fokus nesmí zůstat v prvku, který se právě skrývá */
+  const ae=document.activeElement;
+  const bude=e=>max?(celky.includes(e)||(e.classList?.contains("okno")&&e!==max))
+    :(e.classList?.contains("okno")?(!!akt&&e!==akt):kryti.some(r=>prekryva(r,e.getBoundingClientRect())));
+  const vsechno=[...celky,...$$(".okno"),...prvkyPlochy];
+  if(akt&&ae&&vsechno.some(e=>e&&e.contains(ae)&&bude(e))&&!akt.contains(ae)){
+    const telo=$(".o-telo",akt); telo.setAttribute("tabindex","-1"); telo.focus();
+  }
+  celky.forEach(e=>skrytPodOknem(e,!!max));
+  $$(".okno").forEach(w=>skrytPodOknem(w,!!akt&&w!==akt));
+  prvkyPlochy.forEach(e=>skrytPodOknem(e,!max&&kryti.some(r=>prekryva(r,e.getBoundingClientRect()))));
   $("#os").classList.toggle("jenokno",!!max);
   $$(".okno").forEach(w=>{
     const b=$(".o-lista .o-btn:nth-of-type(2)",w);
     if(b) b.setAttribute("aria-label",(w.classList.contains("maximalizovane")?"Obnovit velikost okna ":"Maximalizovat okno ")+(w.dataset.nazev||""));
   });
+}
+/* Přepočet zakrytí po posunu, změně velikosti nebo posunu plochy — jednou za snímek. */
+let izolaceNaplanovana=false;
+function izolovatPozdeji(){
+  if(izolaceNaplanovana) return; izolaceNaplanovana=true;
+  requestAnimationFrame(()=>{ izolaceNaplanovana=false; izolovatMaximalizovane(); });
+}
+/* Skryté (inert) okno nedostane kliknutí — prohlížeč ho pošle na plochu pod ním.
+   Tady se dopočítá, do kterého okna uživatel myší mířil, a to se vytáhne do popředí;
+   následné kliknutí už dopadne do něj. */
+function klikMimoOkno(e){
+  if(e.target.closest&&e.target.closest(".okno:not([inert])")) return;
+  const vid=$$(".okno:not(.min)").sort((a,b)=>(+b.style.zIndex||0)-(+a.style.zIndex||0));
+  const w=vid.find(x=>{ const r=x.getBoundingClientRect();
+    return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom; });
+  if(w&&!w.classList.contains("aktivni")) doPredu(w);
+}
+/* Zobrazit plochu: všechna okna do panelu, fokus na první dlaždici. */
+function zobrazitPlochu(){
+  const vid=$$(".okno:not(.min)");
+  vid.forEach(w=>{ obnovitVelikost(w); w.classList.add("min"); w.classList.remove("aktivni"); });
+  izolovatMaximalizovane(); kreslitPanel();
+  ($(".dlazdice")||$("#tl-nove"))?.focus();
+  hlas(vid.length?"Plocha zobrazena, okna jsou v panelu v sekci Okna":"Plocha zobrazena");
 }
 /* Půlky plochy: vlevo, vpravo, nahoře, dole. Klíče jsou názvy kláves, protože se na
    totéž mačká Ctrl+Alt+šipka; `POLOVINY` k nim přidává jméno do nabídky a do hlášení. */
@@ -1311,6 +1374,7 @@ function ukotvit(w,klavesa){
   Object.assign(w.style,map[klavesa]);
   doPredu(w);
   const nazev=(POLOVINY.find(x=>x[0]===klavesa)||[])[1]||"Ukotveno";
+  izolovatMaximalizovane();
   hlas(nazev+" — "+(w.dataset.nazev||"okno"));
 }
 function tahat(w,lista,uchyt){
@@ -1327,9 +1391,9 @@ function tahat(w,lista,uchyt){
     const dx=t.clientX-start.x, dy=t.clientY-start.y;
     if(start.rezim==="tah"){ w.style.left=Math.max(0,start.l+dx)+"px"; w.style.top=Math.max(0,start.t+dy)+"px"; }
     else{ w.style.width=Math.max(280,start.w+dx)+"px"; w.style.height=Math.max(170,start.h+dy)+"px"; }
-    e.preventDefault();
+    izolovatPozdeji(); e.preventDefault();
   };
-  const nahoru=()=>{ start=null;
+  const nahoru=()=>{ start=null; izolovatPozdeji();
     document.removeEventListener("mousemove",pohyb); document.removeEventListener("mouseup",nahoru);
     document.removeEventListener("touchmove",pohyb); document.removeEventListener("touchend",nahoru); };
   lista.addEventListener("mousedown",e=>{if(!e.target.closest("button"))dolu(e,"tah");});
@@ -4798,6 +4862,7 @@ function nastaveniOkno(t){
       prep("Ptát se před smazáním dlaždice",S.chovani.potvrzovatMazani,x=>S.chovani.potvrzovatMazani=x);
       prep("Zobrazovat datum a čas v bočním panelu",S.chovani.ukazovatDatum,x=>S.chovani.ukazovatDatum=x);
       prep("Otevírat nová okna kaskádovitě",S.chovani.novaOknaKaskada,x=>S.chovani.novaOknaKaskada=x);
+      prep("Skrýt obsah pod okny (ostatní okna a zakryté dlaždice nejsou dosažitelné odečítačem ani dotykem)",S.chovani.izolovatOkna!==false,x=>{S.chovani.izolovatOkna=x;izolovatMaximalizovane();});
       prep("Otevírat dlaždice v režimu zobrazení (nově založené vždy k úpravám)",S.chovani.otviratKeCteni!==false,x=>S.chovani.otviratKeCteni=x);
       obsah.append(el("p",{class:"tichy"},"Změny se ukládají okamžitě."));
     }
@@ -4956,6 +5021,27 @@ async function ghUlozit(tise){
     return false;
   }finally{ ghBezi=false; }
 }
+/* Načíst znovu: aktuální verze prostředí z repozitáře bez obnovení celé stránky.
+   Neuložené změny se nejdřív (po potvrzení) uloží, aby se načtením nic neztratilo. */
+async function nacistZnovu(){
+  if(!ghPripraven()){ otevritNastroj("github"); return; }
+  if(ghBezi){ hlas("Právě se ukládá, zkuste to za chvíli"); return; }
+  if(nesynchronizovano){
+    if(!confirm("V prostředí jsou neuložené změny. Uložit je nejdřív do GitHubu a pak načíst aktuální verzi?")) return;
+    clearTimeout(ghCasovac);
+    if(!await ghUlozit(true)){ hlas("Uložení selhalo, načítání zrušeno"); return; }
+  }
+  stavUlozeni("Načítám z GitHubu…");
+  try{
+    await ghNacist();
+    log("GitHub: znovu načteno",S.github.cesta);
+    hlas("Načteno znovu z GitHubu");
+  }catch(e){
+    stavUlozeni("GitHub: načtení selhalo");
+    log("GitHub: znovu načíst selhalo",e.message);
+    hlas("Načtení z GitHubu selhalo: "+e.message);
+  }
+}
 async function ghNacist(odkud){
   const g=S.github;
   let sr;
@@ -5082,9 +5168,11 @@ function prikazy(){
     {id:"dalsi-okno",kat:"okna",n:"Přeskočit na další okno",i:"🪟",z:"Ctrl+F6",f:()=>dalsiOkno(1)},
     {id:"seznam-oken",kat:"okna",n:"Seznam všech oken",i:"\u{1F5D4}",z:"Shift+F6",f:nabidkaOken},
     {id:"zavrit-okna",kat:"okna",n:"Zavřít všechna okna",i:"✕",
-      f:()=>{$$(".okno").forEach(w=>w.remove());kreslitPanel();hlas("Okna zavřena");}},
+      f:()=>{$$(".okno").forEach(w=>w.remove());izolovatMaximalizovane();kreslitPanel();hlas("Okna zavřena");}},
+    {id:"zobrazit-plochu",kat:"okna",n:"Zobrazit plochu (všechna okna do panelu)",i:"🖥",f:zobrazitPlochu},
     {id:"rozlozit-okna",kat:"okna",n:"Uspořádat okna vedle sebe",i:"▦",f:rozlozitOkna},
     {id:"github",kat:"data",n:"Uložit do GitHubu",i:"☁️",f:()=>otevritNastroj("github")},
+    {id:"znovu-nacist",kat:"data",n:"Načíst znovu z GitHubu",i:"⟳",f:nacistZnovu},
     {id:"zaloha",kat:"data",n:"Stáhnout zálohu",i:"⤓",
       f:()=>stahnout("prostredi-"+dnes()+".json",kUlozeni(),"application/json")}
   ];
@@ -5248,6 +5336,7 @@ function rozlozitOkna(tise){
     Object.assign(w.style,{left:(8+x*(p.width-16)/sl)+"px",top:(8+y*(p.height-16)/ra)+"px",
       width:((p.width-16)/sl-8)+"px",height:((p.height-16)/ra-8)+"px"});
   });
+  izolovatMaximalizovane();
   if(!tise) hlas("Okna uspořádána");
 }
 function prepnoutPanel(){
@@ -5303,8 +5392,9 @@ function otevritNabidku(){
       ["\u{1F5C2}","Všechny dlaždice po plochách",nabidkaVsechDlazdic,"A"],
       ["⤒","Vložit dlaždici ze souboru JSON",vlozitDlazdiciZeSouboru]]);
     sekce("Okna",[["▦","Uspořádat vedle sebe",rozlozitOkna],
-      ["👁","Zobrazit skrytá okna",()=>{$$(".okno.min").forEach(w=>w.classList.remove("min"));kreslitPanel();}],
-      ["✕","Zavřít všechna okna",()=>{$$(".okno").forEach(w=>w.remove());kreslitPanel();}]]);
+      ["👁","Zobrazit skrytá okna",()=>{$$(".okno.min").forEach(w=>w.classList.remove("min"));izolovatMaximalizovane();kreslitPanel();}],
+      ["🖥","Zobrazit plochu (všechna okna do panelu)",zobrazitPlochu],
+      ["✕","Zavřít všechna okna",()=>{$$(".okno").forEach(w=>w.remove());izolovatMaximalizovane();kreslitPanel();}]]);
     sekce("Systém",[["⌨","Paleta příkazů",otevritPaletu,"F1"],
       ["🪟","Další otevřené okno",()=>dalsiOkno(1),"Ctrl+F6"],
       ["⇤","Sbalit nebo rozbalit boční panel",prepnoutPanel,"Shift+F9"],
@@ -5312,6 +5402,7 @@ function otevritNabidku(){
       ["\u{1F5C2}","Seznam ploch",nabidkaPloch,"Shift+F8"],
       ["⚙","Nastavení",()=>otevritNastroj("nastaveni")],
       ["☁","Synchronizace s GitHubem",()=>otevritNastroj("github")],
+      ["⟳","Načíst znovu z GitHubu",nacistZnovu],
       ["❓","Nápověda a zkratky",()=>otevritNastroj("napoveda"),"Shift+F1"]]);
     ozivitMenu(menu,"Hlavní nabídka");
     setTimeout(()=>menu.querySelector('[role="menuitem"]')?.focus(),60);
@@ -5352,6 +5443,10 @@ document.addEventListener("cut",zachytKopii);
 $("#nova-plocha").addEventListener("click",novaPlocha);
 $("#tl-nastaveni").addEventListener("click",()=>otevritNastroj("nastaveni"));
 $("#tl-napoveda").addEventListener("click",()=>otevritNastroj("napoveda"));
+$("#tl-znovu").addEventListener("click",nacistZnovu);
+$("#plocha").addEventListener("pointerdown",klikMimoOkno,true);
+$("#dlazdice-obal").addEventListener("scroll",izolovatPozdeji,{passive:true});
+window.addEventListener("resize",izolovatPozdeji);
 $("#tl-sync").addEventListener("click",()=>{ if(ghPripraven()) ghUlozit(); else otevritNastroj("github"); });
 $("#tl-sync").addEventListener("contextmenu",e=>{e.preventDefault();otevritNastroj("github");});
 $("#paleta-vstup").addEventListener("input",filtrPalety);
