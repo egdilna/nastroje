@@ -419,8 +419,8 @@ velikosti, posunu plochy a překreslení dělá `izolovatPozdeji()` (jednou za s
 a okno vytáhne do popředí. `zobrazitPlochu()` (paleta, hlavní nabídka) schová všechna
 okna do panelu. Šipky mezi dlaždicemi inertní dlaždice přeskakují.
 
-**Načíst znovu z GitHubu** (`nacistZnovu()`, tlačítko ⟳ v patičce panelu, paleta,
-hlavní nabídka) natáhne aktuální soubor bez obnovení stránky; neuložené změny po
+**Načíst znovu z GitHubu** (`nacistZnovu()`, tlačítko *⟳ Načíst znovu* v liště plochy hned za
+*Ze schránky*, aby bylo po ruce i se sbaleným panelem; dále paleta a hlavní nabídka) natáhne aktuální soubor bez obnovení stránky; neuložené změny po
 potvrzení nejdřív uloží, a když uložení selže, nenačítá.
 
 Výběr okna a plochy jsou prostá menu (`rychleMenu()` staví okno s `role="menu"`
