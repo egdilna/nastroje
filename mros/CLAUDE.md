@@ -210,6 +210,17 @@ s PDF (base64 nafoukne soubor o třetinu). Proto:
   ne `btoa(unescape(encodeURIComponent(…)))` — ten na několikamegabajtovém řetězci
   vyrábí obří mezikopie.
 
+**Vložené soubory jsou mimo hlavní JSON.** Na pomalém internetu se dvoumegabajtový
+soubor nahrával minuty a padal. `ghRozdelit()` proto při uložení vyjme `obsah.data`
+delší než `GH_VNEJSI_MEZ` (dlaždice i koš) do samostatných souborů
+`<cesta bez .json>-soubory/<git sha>.txt` a v JSONu nechá odkaz `obsah.dataGit {sha, cesta}`.
+Git sha blobu se počítá v prohlížeči (`gitShaTextu()`), takže soubor, který repozitář už
+má (`ghZnameBloby`), se znovu neposílá — běžné uložení je pár kB přes Contents API.
+Nové soubory jdou spolu s JSONem jedním commitem přes `ghUlozitVelke(text, zprava, nove)`,
+obsah jako `utf-8`, ne base64 (o třetinu menší upload). `ghNacist()` odkazy dotáhne
+v `ghDoplnitVnejsi()` z `git/blobs/{sha}` dřív, než stav převezme. `kUlozeni()` (záloha
+ke stažení) dál obsahuje data celá.
+
 **Pojistka proti přepsání:** `ghNacteno` je `false`, dokud nevíme, co v souboru je.
 `ghUlozit()` v tom stavu **neuloží nic** — jinak by jedno neúspěšné načtení tiše
 přepsalo celé prostředí prázdným. Nastaví se po úspěšném načtení, když soubor ještě
