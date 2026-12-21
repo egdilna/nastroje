@@ -23,3 +23,5 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
   na zrcadlo (`include`). Zobrazuje se vždy aktuální název cíle (`rozbalOdkazy`). `[[text]]` je starší zápis podle textu.
 - Exporty (Markdown, Word) berou `polozkyExportu()` — jen to, co je vidět: ponoření, filtr, skrytí hotových.
   Word (.docx) se skládá ručně (OOXML + ZIP bez komprese, `zabalZip`), bez knihoven.
+- Označení řádku `oznaceni`: vlozeno/smazano/zvyrazneno → `ins`/`del`/`mark`, v Markdownu CriticMarkup `{++ ++}`, `{-- --}`, `{== ==}`.
+- Filtr má i styl/označení a volbu „Zobrazovat nadřazené řádky“; bez ní se kreslí plochý seznam nalezených (`postavSeznam(…, plochy)`).
