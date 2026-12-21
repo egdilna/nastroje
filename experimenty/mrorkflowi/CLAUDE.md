@@ -43,3 +43,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Soubor je i styl („Soubor“ ve stylech): výběr stylu nahraje soubor k tomuto řádku, text řádku je popis („Popis: název.pdf, velikost, změněno …“); přepnutí na jiný styl odpojí soubor (zůstane v repozitáři).
 - Styly „Zvýrazněné (strong)“ a „Důležité (emphasis)“ jako v outlineru: v HTML <strong>/<em>, v Markdownu **…**/*…*, ve Wordu tučně/kurzíva; bez pomocných textů pro odečítač.
 - Šipky na tlačítkách řádku (#strom keydown): ↑/↓ řádky, → rozbalit/první podřízený, ← sbalit/nadřazený, Home/End; fokus vždy na Akce cílového řádku.
+- Jednopísmenné zkratky na tlačítku řádku: E upravit, M komentáře/odkazy/štítky, N poznámka, I a F4 emotikona, R přesun (F4 i při úpravě); po akci návrat na Akce.
