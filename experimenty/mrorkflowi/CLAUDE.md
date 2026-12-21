@@ -49,3 +49,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Klávesy na textu řádku WASD (W/S posun, A předsadit, D odsadit), čárka sbalit, tečka rozbalit, X zaškrtávátko/hotovo; fokus zůstává na textu řádku.
 - Text řádku se edituje v textarea: Enter = nový řádek outlineru, Shift+Enter = zalomení; po ukončení úprav `prevedPredponu` rozloží víceřádkový text do řádků (`textNaUzly`: odsazení = vnoření, předpony = styly, - = odrážka). Poznámka je na N/menu. Text řádku nese pro odečítač sr-only „sbaleno/rozbaleno, N podřízených“.
 - H ponoří do řádku, Shift+H zpět na celý dokument (`vynoritVse`, fokus na naposledy ponořený řádek).
+- Ponoření: název ponořeného řádku je H1 (`#nadpis-pohledu`), nadpisy pod ním začínají H2 (`spocitejPosunNadpisu` vrací zaklad-2); v podnabídce stylů se v ponoření Nadpis 1 nenabízí.
