@@ -29,3 +29,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Ukládání na GitHub: psaní volá `zmena(true)` a ukládá se až po skončení úprav řádku (`konecUprav`) nebo po akci. Prázdný řádek po opuštění zmizí (`uklidPrazdny`), nový prázdný řádek se neukládá. V editoru je tlačítko Uložit (pro mobily bez Escape).
 - Zaškrtávátko je volba `ukol:true` nezávislá na stylu (starý styl `ukol` se převede v `normalizuj`); styl, zaškrtávátko a označení se kombinují libovolně.
 - Word: vloženo/odstraněno = skutečné revize (`w:ins`/`w:del` vč. značky odstavce, odkazy uvnitř jako text), zvýrazněno = `w:highlight`; komentáře řádku = komentáře Wordu (`word/comments.xml`) ukotvené k textu řádku.
+- Datum na začátku textu (ISO nebo český zápis s tečkami) se při zobrazení ukáže jako „pátek 6. února 2026“ (`datumNaZacatku`); uložený text ani exporty se nemění.
