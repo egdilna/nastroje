@@ -25,7 +25,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
   Word (.docx) se skládá ručně (OOXML + ZIP bez komprese, `zabalZip`), bez knihoven.
 - Označení řádku `oznaceni`: vlozeno/smazano/zvyrazneno → `ins`/`del`/`mark`, v Markdownu CriticMarkup `{++ ++}`, `{-- --}`, `{== ==}`.
 - Filtr má i styl/označení a volbu „Zobrazovat nadřazené řádky“; bez ní se kreslí plochý seznam nalezených (`postavSeznam(…, plochy)`).
-- Nadpisy h1–h6; zobrazená úroveň je relativní k pohledu (`posunNadpisu`): nejvyšší nadpis pod kořenem pohledu je úroveň 1 (= `h2`, `h1` je název dokumentu), nad `h6` `role=heading` s `aria-level`. Platí i pro export.
+- Nadpisy h1–h6; zobrazená úroveň je relativní k pohledu (`posunNadpisu`): nejvyšší nadpis pod kořenem pohledu je úroveň 1 (= `h1`; na výslovné přání uživatele název dokumentu ani ponořeného řádku není nadpis), nad `h6` `role=heading` s `aria-level`. Platí i pro export.
 - Ukládání na GitHub: psaní volá `zmena(true)` a ukládá se až po skončení úprav řádku (`konecUprav`) nebo po akci. Prázdný řádek po opuštění zmizí (`uklidPrazdny`), nový prázdný řádek se neukládá. V editoru je tlačítko Uložit (pro mobily bez Escape).
 - Zaškrtávátko je volba `ukol:true` nezávislá na stylu (starý styl `ukol` se převede v `normalizuj`); styl, zaškrtávátko a označení se kombinují libovolně.
 - Word: vloženo/odstraněno = skutečné revize (`w:ins`/`w:del` vč. značky odstavce, odkazy uvnitř jako text), zvýrazněno = `w:highlight`; komentáře řádku = komentáře Wordu (`word/comments.xml`) ukotvené k textu řádku.
