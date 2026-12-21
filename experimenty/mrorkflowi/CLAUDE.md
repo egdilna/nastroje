@@ -25,3 +25,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
   Word (.docx) se skládá ručně (OOXML + ZIP bez komprese, `zabalZip`), bez knihoven.
 - Označení řádku `oznaceni`: vlozeno/smazano/zvyrazneno → `ins`/`del`/`mark`, v Markdownu CriticMarkup `{++ ++}`, `{-- --}`, `{== ==}`.
 - Filtr má i styl/označení a volbu „Zobrazovat nadřazené řádky“; bez ní se kreslí plochý seznam nalezených (`postavSeznam(…, plochy)`).
+- Nadpisy h1–h6; zobrazená úroveň je relativní k pohledu (`posunNadpisu`): nejvyšší nadpis pod kořenem pohledu je úroveň 1 (= `h2`, `h1` je název dokumentu), nad `h6` `role=heading` s `aria-level`. Platí i pro export.
