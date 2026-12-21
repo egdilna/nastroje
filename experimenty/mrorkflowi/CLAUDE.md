@@ -55,3 +55,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Ponoření, vynoření, drobečky, skok na řádek a přechod na originál nikdy neotevírají editaci — fokus jde na text řádku (`zamerPrvni`, `zamerRadek`).
 - PWA: `manifest.webmanifest`, ikony (`ikona-192.png`, `ikona-512.png`, `ikona-maskable-512.png`, `apple-touch-icon.png`) a `sw.js` bez mezipaměti (jen pro instalaci; aplikace se vždy načítá ze sítě).
 - Text řádku, který je jen odkazem (`[název](url)` nebo holá adresa), se při ukončení úprav změní na styl Odkaz (`prevedPredponu`).
+- Hlášení (`hlas`) jdou při otevřeném dialogu do oblasti `.dlg-hlaseni` uvnitř dialogu (modální dialog dělá #hlaseni inertním). Ve víceřádkových polích bez role combobox se aktivní návrh našeptávače ohlašuje.
