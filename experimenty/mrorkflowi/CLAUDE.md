@@ -72,4 +72,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Tlačítko Uložit v editoru řádku má accesskey "u".
 - Akce u řádku s úkoly přímo pod sebou: "Přesunout hotové úkoly dolů pod nehotové" (`hotoveDolu`, jen když je co přesouvat) a "Odškrtnout všechny úkoly pod řádkem" (`odskrtnoutVse`); jen jedna úroveň.
 - Shift+J sbalí vše, Shift+K rozbalí vše v pohledu (fokus na řádek či nejbližšího viditelného předka). U řádku s poznámkou tlačítko `.pozn-tl` (aria-expanded) skrývá/zobrazuje poznámku pod řádkem; stav `poznamkaSkryta` na držáku (`prepniPoznamku`).
-- Sr-only stavy za textem řádku navíc čtou styl (kromě textu; nadpis v zobrazené úrovni) a označení (vloženo/odstraněno/zvýrazněno).
+- Styl (kromě textu; nadpis v zobrazené úrovni) a označení (vloženo/odstraněno/zvýrazněno) čte odečítač před obsahem řádku (sr-only "odrážka: …"); ostatní stavy za ním.
