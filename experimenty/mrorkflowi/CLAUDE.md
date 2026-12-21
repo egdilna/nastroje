@@ -61,3 +61,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Dialog přesunu: cíle v pořadí dokumentu, řádky-nadpisy jako skutečné nadpisy (zobrazená úroveň + 2), ostatní jako odkazy v seznamech pod nimi; výběr cíle zavře dialog bez návratu (`vyber`) a neotevírá editaci.
 - Akce "Seřadit podřízené podle abecedy" (`seraditPodrizene`): jen přímé podřízené, česky, bez ohledu na velikost písmen, emotikona se nepočítá, stabilní.
 - Text řádku nese pro odečítač za hlavním textem sr-only stavy: zaškrtnuto/nezaškrtnuto, zvýrazněné (strong), důležité (em), má poznámku (vizuálně 📝). Zaškrtávátko má popisek jen "Úkol".
+- Nový řádek dědí styl (`zdedStyl`, `STYLY_DEDENE`: odrážka, číslování vč. druhu, data, odkaz, citace, kód, strong, em) a zaškrtávátko: Enter/Nový řádek od řádku nad, na začátku podřízených od prvního z nich, nový podřízený od posledního podřízeného. Nadpisy, text a soubor se nedědí.
