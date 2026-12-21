@@ -59,3 +59,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Dialog přesunu nabízí jen právě zobrazené řádky (`polozkyExportu`: ponoření, filtr, skrytí hotových) a jako kořen ponořený řádek místo nejvyšší úrovně dokumentu.
 - Shift+E na textu řádku = nový podřízený řádek (`novyPodrizeny`, otevře se k psaní).
 - Dialog přesunu: cíle v pořadí dokumentu, řádky-nadpisy jako skutečné nadpisy (zobrazená úroveň + 2), ostatní jako odkazy v seznamech pod nimi; výběr cíle zavře dialog bez návratu (`vyber`) a neotevírá editaci.
+- Akce "Seřadit podřízené podle abecedy" (`seraditPodrizene`): jen přímé podřízené, česky, bez ohledu na velikost písmen, emotikona se nepočítá, stabilní.
