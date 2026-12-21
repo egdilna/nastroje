@@ -332,6 +332,27 @@ const st2 = await stranka();
 await st2.waitForTimeout(500);
 ok(await st2.evaluate((n) => n.every(c => zmeneneSoubory().includes(c)), neulozene), 'neuložené změny se po novém otevření obnovily', { neulozene, nove: await st2.evaluate(() => zmeneneSoubory()) });
 
+nadpis('Sbírka poznámek z odkazu (?repo=)');
+{
+  const st3 = await kontext.newPage();
+  st3.on('pageerror', e => chyby.push(e.message));
+  await st3.goto(APLIKACE);
+  await st3.evaluate(() => { localStorage.setItem('foamweb_nastaveni', JSON.stringify({ poskytovatel: 'github', owner: 'jiny', repo: 'vychozi', autoUlozit: false })); });
+  await st3.goto(APLIKACE + '?repo=' + encodeURIComponent('github.com/o/r/tree/main/poznamky') + '#n=' + encodeURIComponent('index.md'));
+  await st3.waitForFunction(() => typeof S !== 'undefined' && S.nacteno, null, { timeout: 10000 }).catch(() => {});
+  await st3.waitForTimeout(300);
+  ok(await st3.evaluate(() => S.zOdkazu && S.nastaveni.owner === 'o' && S.nastaveni.slozka === 'poznamky' && S.poznamky.size > 3), 'odkaz načetl repozitář a složku');
+  ok(await st3.evaluate(() => document.querySelector('#obsah h1').textContent === 'Rozcestník' && document.title === 'Rozcestník – r/poznamky – Foam'), 'otevřela se poznámka z adresy, titulek okna rozliší sbírku', await st3.evaluate(() => document.title));
+  ok(await st3.evaluate(() => JSON.parse(localStorage.getItem('foamweb_nastaveni')).owner === 'jiny'), 'uložené výchozí nastavení zůstalo');
+  await st3.evaluate(() => dialogNastaveni());
+  await st3.waitForTimeout(150);
+  const odkaz = await st3.evaluate(() => ({ text: document.getElementById('n-odkaz').textContent, href: document.getElementById('n-odkaz').href, tl: !!document.getElementById('n-kopirovat') }));
+  ok(odkaz.text === 'https://github.com/o/r/tree/main/poznamky' && /\?repo=https%3A%2F%2Fgithub\.com%2Fo%2Fr%2Ftree%2Fmain%2Fpoznamky$/.test(odkaz.href) && odkaz.tl, 'nastavení ukazuje odkaz na sbírku a tlačítko Kopírovat odkaz', odkaz);
+  const rozklad = await st3.evaluate(() => [rozlozAdresuRepa('https://git.firma.cz/tym/pod/docs/-/tree/dev/wiki'), rozlozAdresuRepa('https://github.com/o/r'), rozlozAdresuRepa('nesmysl')]);
+  ok(rozklad[0].poskytovatel === 'gitlab' && rozklad[0].owner === 'tym/pod' && rozklad[0].repo === 'docs' && rozklad[0].vetev === 'dev' && rozklad[0].slozka === 'wiki' && rozklad[1].vetev === '' && rozklad[2] === null, 'rozklad adres GitHubu i GitLabu', rozklad);
+  ok(await st3.evaluate(() => rozlozAdresuRepa(adresaRepa({ poskytovatel: 'gitlab', server: 'git.firma.cz', owner: 'tym/pod', repo: 'docs', vetev: '', slozka: 'wiki' })).slozka === 'wiki'), 'odkaz bez větve se složkou jde přečíst zpět');
+}
+
 console.log('\n' + '='.repeat(50));
 if (chyby.length) { console.log('CHYBY STRÁNKY:'); chyby.forEach(c => console.log('  ! ' + c)); }
 console.log('Foam: ' + proslo + '/' + (proslo + selhalo) + ' prošlo' + (selhalo ? ', ' + selhalo + ' SELHALO' : ''));

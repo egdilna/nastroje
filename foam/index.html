@@ -1622,6 +1622,39 @@ async function nactiObrazky(kde) {
 const obsahEl = () => document.getElementById('obsah');
 const panelEl = () => document.getElementById('panel');
 
+// Adresa repozitáře nebo složky (GitHub i GitLab, i bez https://) → nastavení
+function rozlozAdresuRepa(adresa) {
+  const a = String(adresa || '').trim();
+  if (!a) return null;
+  const dek = x => { try { return decodeURIComponent(x); } catch (e) { return x; } };
+  const vet = x => (x && x !== 'HEAD') ? dek(x) : '';
+  let m = a.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/]+)\/([^/#?]+)(?:\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?/i);
+  if (m) return { poskytovatel: 'github', server: '', owner: m[1], repo: m[2].replace(/\.git$/, ''), vetev: vet(m[3]), slozka: m[4] ? dek(m[4]).replace(/^\/+|\/+$/g, '') : '' };
+  // GitLab: server/skupina/…/projekt[/-/tree/větev/složka]
+  m = a.match(/^(https?:\/\/)?([^/]+)\/(.+?)(?:\.git)?(?:\/-\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?\/?(?:[#?].*)?$/i);
+  const casti = m ? m[3].split('/').filter(Boolean) : [];
+  if (!m || casti.length < 2 || !/\./.test(m[2])) return null;
+  const repo = casti.pop();
+  return { poskytovatel: 'gitlab', server: (m[1] && /^http:/i.test(m[1]) ? 'http://' : '') + m[2].toLowerCase(), owner: casti.join('/'), repo,
+    vetev: vet(m[4]), slozka: m[5] ? dek(m[5]).replace(/^\/+|\/+$/g, '') : '' };
+}
+// Webová adresa nastaveného repozitáře / složky (do parametru ?repo=)
+function adresaRepa(n) {
+  n = n || S.nastaveni;
+  if (!n.owner || !n.repo) return '';
+  const cesta = (n.vetev || n.slozka) ? '/tree/' + encodeURIComponent(n.vetev || 'HEAD') + (n.slozka ? '/' + n.slozka.split('/').map(encodeURIComponent).join('/') : '') : '';
+  if (n.poskytovatel === 'gitlab') {
+    const s = glRozlozServer(n.server);
+    return s.schema + '://' + s.host + '/' + n.owner + '/' + n.repo + (cesta ? '/-' + cesta : '');
+  }
+  return 'https://github.com/' + n.owner + '/' + n.repo + cesta;
+}
+function odkazNaSbirku(n) {
+  const u = new URL(location.href);
+  u.hash = '';
+  u.search = '?repo=' + encodeURIComponent(adresaRepa(n));
+  return u.toString();
+}
 function nactiNastaveni() {
   try { S.nastaveni = JSON.parse(localStorage.getItem(KLIC_NASTAVENI) || '{}') || {}; } catch (e) { S.nastaveni = {}; }
   if (!S.nastaveni.poskytovatel) S.nastaveni.poskytovatel = 'github';
@@ -1631,12 +1664,32 @@ function nactiNastaveni() {
     if (stary) { if (!ghToken()) nastavGhToken(stary); localStorage.removeItem(KLIC_TOKEN_STARY); }
   } catch (e) { /* nic */ }
   if (S.nastaveni.autoUlozit === undefined) S.nastaveni.autoUlozit = true;
-  try { S.sbalene = new Set(JSON.parse(localStorage.getItem(KLIC_SBALENE) || '[]')); } catch (e) { S.sbalene = new Set(); }
+  // ?repo=adresa: tato karta pracuje s tím repozitářem a složkou, uložené výchozí nastavení zůstane
+  S.zOdkazu = false;
+  const zUrl = new URLSearchParams(location.search).get('repo');
+  if (zUrl) {
+    const r = rozlozAdresuRepa(zUrl);
+    if (r) { S.nastaveni = Object.assign({ autoUlozit: S.nastaveni.autoUlozit }, r); S.zOdkazu = true; }
+    else setTimeout(() => stav('Adresu v odkazu (parametr repo) se nepodařilo rozložit: ' + zUrl), 0);
+  }
+  nactiSbalene();
+}
+function klicSbalenych() { return KLIC_SBALENE + ':' + (jeNastaveno() ? nazevRepa() + (koren() ? '/' + koren() : '') : ''); }
+function nactiSbalene() {
+  try { S.sbalene = new Set(JSON.parse(localStorage.getItem(klicSbalenych()) || localStorage.getItem(KLIC_SBALENE) || '[]')); } catch (e) { S.sbalene = new Set(); }
 }
 function ulozNastaveni() {
+  if (S.zOdkazu) {
+    // karta otevřená odkazem: změna se propíše do adresy, výchozí repozitář zůstane; ukládá se jen volba automatického ukládání
+    try { history.replaceState(null, '', odkazNaSbirku() + location.hash); } catch (e) { /* nic */ }
+    try { const ulozene = JSON.parse(localStorage.getItem(KLIC_NASTAVENI) || '{}') || {}; ulozene.autoUlozit = S.nastaveni.autoUlozit; localStorage.setItem(KLIC_NASTAVENI, JSON.stringify(ulozene)); } catch (e) { /* nic */ }
+    nactiSbalene();
+    return;
+  }
   try { localStorage.setItem(KLIC_NASTAVENI, JSON.stringify(S.nastaveni)); } catch (e) { ladeni('Nastavení nejde uložit: ' + e.message); }
+  nactiSbalene();
 }
-function ulozSbalene() { try { localStorage.setItem(KLIC_SBALENE, JSON.stringify(Array.from(S.sbalene))); } catch (e) { /* nic */ } }
+function ulozSbalene() { try { localStorage.setItem(klicSbalenych(), JSON.stringify(Array.from(S.sbalene))); } catch (e) { /* nic */ } }
 function aktualizujTlacitkoUlozit() {
   const n = zmeneneSoubory().length;
   const b = document.getElementById('btn-ulozit-vse');
@@ -1854,6 +1907,11 @@ function vykresliObsah(fokus) {
   else if (p.typ === 'hledani') zobrazHledani(p.dotaz, fokus);
   else if (p.typ === 'slozka') zobrazChytrouSlozku(p.cesta, fokus);
   else zobrazUvod(fokus);
+  aktualizujTitulek();
+}
+function aktualizujTitulek() {
+  const h1 = document.querySelector('#obsah h1');
+  document.title = (h1 ? h1.textContent + ' – ' : '') + (jeNastaveno() ? S.nastaveni.repo + (koren() ? '/' + koren() : '') + ' – ' : '') + 'Foam';
 }
 function fokusNadpis() { const h = $('#obsah h1'); if (h) { h.tabIndex = -1; h.focus(); } }
 function zobrazUvod(fokus) {
@@ -2592,6 +2650,9 @@ function dialogNastaveni(karta) {
       '<button type="button" role="tab" id="tab-typy" aria-controls="karta-typy">Typy poznámek</button></div>' +
     '<div role="tabpanel" id="karta-pripojeni" aria-labelledby="tab-pripojeni">' +
     '<form id="f-nastaveni">' +
+    (jeNastaveno() ? '<p>' + (S.zOdkazu ? 'Tato karta je otevřená odkazem, výchozí repozitář v prohlížeči zůstává jiný. ' : '') +
+      'Odkaz, který otevře rovnou tuto sbírku poznámek: <a id="n-odkaz" href="' + esc(odkazNaSbirku()) + '">' + esc(adresaRepa()) + '</a> ' +
+      '<button type="button" id="n-kopirovat">Kopírovat odkaz</button></p>' : '') +
     '<label for="n-adresa">Adresa repozitáře nebo složky (GitHub i GitLab)</label>' +
     '<div style="display:flex;gap:0.4em;flex-wrap:wrap"><input type="url" id="n-adresa" style="flex:1 1 20em" placeholder="https://github.com/vlastnik/repozitar/tree/main/poznamky"><button type="button" id="n-vyplnit">Vyplnit z adresy</button></div>' +
     '<label for="n-poskytovatel">Služba</label><select id="n-poskytovatel"><option value="github"' + (!jeGitlab() ? ' selected' : '') + '>GitHub</option><option value="gitlab"' + (jeGitlab() ? ' selected' : '') + '>GitLab</option></select>' +
@@ -2647,26 +2708,16 @@ function dialogNastaveni(karta) {
     $('#n-poskytovatel', d).onchange = prepniPoskytovatele;
     prepniPoskytovatele();
     seznamTokenu();
+    if ($('#n-kopirovat', d)) $('#n-kopirovat', d).onclick = async () => {
+      try { await navigator.clipboard.writeText(odkazNaSbirku()); ohlas('Odkaz zkopírován.'); } catch (e) { ohlas('Schránka není dostupná.'); }
+    };
     $('#n-vyplnit', d).onclick = () => {
-      const a = $('#n-adresa', d).value.trim();
-      let m = a.match(/github\.com\/([^/]+)\/([^/#?]+)(?:\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?/i);
-      if (m) {
-        $('#n-poskytovatel', d).value = 'github';
-        $('#n-owner', d).value = m[1]; $('#n-repo', d).value = m[2].replace(/\.git$/, '');
-        $('#n-vetev', d).value = m[3] ? decodeURIComponent(m[3]) : '';
-        $('#n-slozka', d).value = m[4] ? decodeURIComponent(m[4]).replace(/\/$/, '') : '';
-      } else {
-        // GitLab: https://server/skupina/…/projekt[/-/tree/větev/složka]
-        m = a.match(/^(https?:\/\/)?([^/]+)\/(.+?)(?:\.git)?(?:\/-\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?\/?(?:[#?].*)?$/i);
-        const casti = m ? m[3].split('/').filter(Boolean) : [];
-        if (!m || casti.length < 2) { ohlas('Adresu se nepodařilo rozložit.'); return; }
-        $('#n-poskytovatel', d).value = 'gitlab';
-        $('#n-server', d).value = (m[1] && /^http:/i.test(m[1]) ? 'http://' : '') + m[2].toLowerCase();
-        $('#n-repo', d).value = casti.pop();
-        $('#n-owner', d).value = casti.join('/');
-        $('#n-vetev', d).value = m[4] ? decodeURIComponent(m[4]) : '';
-        $('#n-slozka', d).value = m[5] ? decodeURIComponent(m[5]).replace(/\/$/, '') : '';
-      }
+      const r = rozlozAdresuRepa($('#n-adresa', d).value);
+      if (!r) { ohlas('Adresu se nepodařilo rozložit.'); return; }
+      $('#n-poskytovatel', d).value = r.poskytovatel;
+      $('#n-server', d).value = r.server || '';
+      $('#n-owner', d).value = r.owner; $('#n-repo', d).value = r.repo;
+      $('#n-vetev', d).value = r.vetev; $('#n-slozka', d).value = r.slozka;
       prepniPoskytovatele();
       ohlas('Vyplněno.');
     };
