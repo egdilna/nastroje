@@ -4,7 +4,7 @@ Nekonečný outliner ve stylu Workflowy. Celá aplikace je jeden soubor `index.h
 
 ## Data
 
-Soubor `.mrorkflowi` je JSON: `{format:"mrorkflowi", verze:1, nazev, koren:{id:"koren", deti:[…]}}`.
+Soubor `.mrorkflowi` je JSON: `{format:"mrorkflowi", verze:1, nazev, emoji, koren:{id:"koren", deti:[…]}}`; `emoji` je řetězec příznakových emotikon z Nastavení (žádný předvolený seznam).
 Uzel: `id, text, deti` a volitelně `styl` (text, h1–h3, odrazka, cislo, ukol, odkaz, data, citace, kod),
 `druh` (druh odrážky či číslování), `hotovo`, `emoji`, `url` (styl odkaz), `pole` (název pole u stylu data,
 hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `include` (id originálu = zrcadlo).
