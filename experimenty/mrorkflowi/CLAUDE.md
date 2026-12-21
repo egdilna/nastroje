@@ -58,3 +58,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Hlášení (`hlas`) jdou při otevřeném dialogu do oblasti `.dlg-hlaseni` uvnitř dialogu (modální dialog dělá #hlaseni inertním). Ve víceřádkových polích bez role combobox se aktivní návrh našeptávače ohlašuje.
 - Dialog přesunu nabízí jen právě zobrazené řádky (`polozkyExportu`: ponoření, filtr, skrytí hotových) a jako kořen ponořený řádek místo nejvyšší úrovně dokumentu.
 - Shift+E na textu řádku = nový podřízený řádek (`novyPodrizeny`, otevře se k psaní).
+- Dialog přesunu: cíle v pořadí dokumentu, řádky-nadpisy jako skutečné nadpisy (zobrazená úroveň + 2), ostatní jako odkazy v seznamech pod nimi; výběr cíle zavře dialog bez návratu (`vyber`) a neotevírá editaci.
