@@ -1651,7 +1651,10 @@ const polozky=polozkyExportu();
 const odkazy=[];
 const vlastnosti=v=>{if(!v)return '';let s='';if(v.kod)s+='<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>';if(v.b)s+='<w:b/>';if(v.i)s+='<w:i/>';if(v.strike)s+='<w:strike/>';if(v.barva)s+='<w:color w:val="'+v.barva+'"/>';if(v.zvyr)s+='<w:highlight w:val="yellow"/>';if(v.podtrh)s+='<w:u w:val="single"/>';return s?'<w:rPr>'+s+'</w:rPr>':''};
 const beh=(text,v)=>text?'<w:r>'+vlastnosti(v)+'<w:t xml:space="preserve">'+xmlEsc(text)+'</w:t></w:r>':'';
-const odkaz=(text,url,v)=>{odkazy.push(url);const id='rIdOdkaz'+odkazy.length;
+const odkaz=(text,url,v)=>{
+/* uvnitř revize (w:ins/w:del) smí být jen běhy — odkaz se zapíše jako text s adresou */
+if(v&&v.revize)return beh(text===url?text:text+' ('+url+')',v);
+odkazy.push(url);const id='rIdOdkaz'+odkazy.length;
 return '<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/>'+(v&&v.strike?'<w:strike/>':'')+'</w:rPr><w:t xml:space="preserve">'+xmlEsc(text)+'</w:t></w:r></w:hyperlink>'};
 /* inline zápis → běhy: [název](url), holé adresy, **tučně**, *kurzíva*, `kód`, [[wiki]] jako prostý text */
 const inline=(text,zaklad)=>{
@@ -1672,13 +1675,15 @@ return x+beh(t.slice(posl),zaklad);
 };
 /* seznamy: jedna definice odrážek na každý použitý symbol */
 const symboly=['•'];
+let cisloRevize=100000;const komentareWord=[];const casRevize=new Date().toISOString().replace(/\.\d+Z$/,'Z');
 const odsazeni=ur=>360*(ur+1);
 let telo='<w:p><w:pPr><w:pStyle w:val="Nazev"/></w:pPr>'+beh(nazevExportu())+'</w:p>';
 for(const{u,uroven,cislo}of polozky){
 const ur=Math.min(uroven,8);
-const zaklad={strike:!!(u.hotovo&&!jeUkol(u))||u.oznaceni==='smazano'};
-if(u.oznaceni==='smazano')zaklad.barva='B3261E';
-if(u.oznaceni==='vlozeno'){zaklad.podtrh=true;zaklad.barva='1E7B34'}
+/* Vloženo a odstraněno jsou skutečné revize Wordu (sledované změny w:ins / w:del),
+   zvýrazněno je zvýraznění textu — Word pro něj samostatný typ revize nemá. */
+const revize=u.oznaceni==='vlozeno'||u.oznaceni==='smazano'?u.oznaceni:'';
+const zaklad={strike:!!(u.hotovo&&!jeUkol(u)),revize:!!revize};
 if(u.oznaceni==='zvyrazneno')zaklad.zvyr=true;
 let pPr='',obsah='';
 if(jeUkol(u))obsah+=beh((u.hotovo?'☑':'☐')+' ');
@@ -1700,10 +1705,23 @@ case 'kod':obsah+=beh(u.text,Object.assign({},zaklad,{kod:true}));break;
 case 'citace':obsah+=inline(u.text,Object.assign({},zaklad,{i:true}));break;
 default:obsah+=inline(u.text,zaklad);
 }
+if(revize){
+const atr=' w:id="'+(++cisloRevize)+'" w:author="mrorkflowi" w:date="'+casRevize+'"';
+const znacka=revize==='vlozeno'?'w:ins':'w:del';
+if(revize==='smazano')obsah=obsah.replace(/<w:t xml:space="preserve">/g,'<w:delText xml:space="preserve">').replace(/<\/w:t>/g,'</w:delText>');
+obsah='<'+znacka+atr+'>'+obsah+'</'+znacka+'>';
+pPr+='<w:rPr><'+znacka+' w:id="'+(++cisloRevize)+'" w:author="mrorkflowi" w:date="'+casRevize+'"/></w:rPr>';
+}
+/* komentáře řádku = skutečné komentáře Wordu ukotvené k celému textu řádku */
+for(const k of(u.komentare||[])){
+const cid=komentareWord.length;
+komentareWord.push('<w:comment w:id="'+cid+'" w:author="mrorkflowi" w:initials="MR" w:date="'+String(k.cas||casRevize).replace(/\.\d+Z$/,'Z')+'">'+
+String(k.text||'').split('\n').map(r=>'<w:p>'+inline(r,{revize:true})+'</w:p>').join('')+'</w:comment>');
+obsah='<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+cid+'"/><w:r><w:commentReference w:id="'+cid+'"/></w:r>';
+}
 telo+='<w:p><w:pPr>'+pPr+'</w:pPr>'+obsah+'</w:p>';
 const odsazPozn='<w:pPr><w:ind w:left="'+(odsazeni(ur)+360)+'"/></w:pPr>';
 if(u.poznamka)u.poznamka.split('\n').forEach(r=>{telo+='<w:p>'+odsazPozn+inline(r,{i:true,barva:'555555'})+'</w:p>'});
-(u.komentare||[]).forEach(k=>{telo+='<w:p>'+odsazPozn+beh('Komentář: ',{b:true,barva:'555555'})+inline(k.text.replace(/\n/g,' '),{barva:'555555'})+'</w:p>'});
 }
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+telo+
 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
@@ -1721,14 +1739,18 @@ nadpis('Nadpis1','heading 1',0,32)+nadpis('Nadpis2','heading 2',1,28)+nadpis('Na
 '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>';
 const relaceDok='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
 '<Relationship Id="rIdStyly" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+
+(komentareWord.length?'<Relationship Id="rIdKomentare" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>':'')+
 '<Relationship Id="rIdCislovani" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'+
 odkazy.map((u,i)=>'<Relationship Id="rIdOdkaz'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+xmlEsc(u)+'" TargetMode="External"/>').join('')+'</Relationships>';
 const typy='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+
+(komentareWord.length?'<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>':'')+
 '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>';
 const relace='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>';
 const ted=new Date().toISOString().replace(/\.\d+Z$/,'Z');
 const jadro='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>'+xmlEsc(nazevExportu())+'</dc:title><dc:language>cs-CZ</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">'+ted+'</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">'+ted+'</dcterms:modified></cp:coreProperties>';
-const blob=zabalZip([['[Content_Types].xml',typy],['_rels/.rels',relace],['word/document.xml',dokument],['word/styles.xml',styly],['word/numbering.xml',cislovani],['word/_rels/document.xml.rels',relaceDok],['docProps/core.xml',jadro]]);
+const soubory=[['[Content_Types].xml',typy],['_rels/.rels',relace],['word/document.xml',dokument],['word/styles.xml',styly],['word/numbering.xml',cislovani],['word/_rels/document.xml.rels',relaceDok],['docProps/core.xml',jadro]];
+if(komentareWord.length)soubory.push(['word/comments.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+komentareWord.join('')+'</w:comments>']);
+const blob=zabalZip(soubory);
 const nazev=nazevExportu().replace(/[^\p{L}\p{N} ._-]+/gu,'_')+'.docx';
 const a=el('a',{href:URL.createObjectURL(blob),download:nazev});
 document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
