@@ -37,3 +37,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Datum na konci textu (za mezerou) se zobrazí jako „termín: 3.7.2026“ (`datumNaKonci`, obě pravidla `zobrazDatumy`).
 - Štítky #slovo i @slovo (klíč "slovo" / "@slovo", `klicStitku`, `zobrazStitek`); jen na začátku nebo za mezerou či ( , ; a mimo adresy, odkazy a `kód` — e-maily ani kotvy v URL se nechytají.
 - Zpětné odkazy `mapaZpetnych` (počítá `prestavIndex` z [[…]], {{…}} v textu, poznámce i komentářích a ze zrcadel); tlačítko „Komentáře N, zpětné odkazy M“ před Akce jen u řádků, které je mají; is:odkazovany. Šablony = řádky se štítkem #šablona, `dialogSablon`/`pouzitSablonu` kopírují podřízené řádky.
+- Našeptávač v editoru (`aktualizujNaseptavac`, combobox + listbox, `aria-activedescendant`): #xx/@xx = štítky, [[xx = řádky (vkládá [[ID]]); ťuknutí na návrh nebere fokus z pole. Nahradil okno, které se otevíralo po [[.
