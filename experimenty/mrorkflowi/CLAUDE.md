@@ -71,3 +71,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Exporty (MD, Word, OPML): wiki odkazy [[ID]] se píšou jako prostý text "emotikona + celý text cílového řádku" (`rozbalOdkazy(t,0)` bez hranatých závorek), stejně v poznámkách a komentářích. Zrcadla se exportují obsahem originálu i s podřízenými; zacyklené a rozbité se vynechají.
 - Tlačítko Uložit v editoru řádku má accesskey "u".
 - Akce u řádku s úkoly přímo pod sebou: "Přesunout hotové úkoly dolů pod nehotové" (`hotoveDolu`, jen když je co přesouvat) a "Odškrtnout všechny úkoly pod řádkem" (`odskrtnoutVse`); jen jedna úroveň.
+- Shift+J sbalí vše, Shift+K rozbalí vše v pohledu (fokus na řádek či nejbližšího viditelného předka). U řádku s poznámkou tlačítko `.pozn-tl` (aria-expanded) skrývá/zobrazuje poznámku pod řádkem; stav `poznamkaSkryta` na držáku (`prepniPoznamku`).
