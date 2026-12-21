@@ -48,3 +48,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Markdownové předpony na začátku řádku (# až ######, - * •, 1. / 1), >, [] [x]) se převedou na styl/zaškrtávátko až při ukončení úprav řádku (`prevedPredponu`: Escape, Uložit, přechod jinam, Enter, akce), kromě stylů kód, odkaz, data, soubor.
 - Klávesy na textu řádku WASD (W/S posun, A předsadit, D odsadit), čárka sbalit, tečka rozbalit, X zaškrtávátko/hotovo; fokus zůstává na textu řádku.
 - Text řádku se edituje v textarea: Enter = nový řádek outlineru, Shift+Enter = zalomení; po ukončení úprav `prevedPredponu` rozloží víceřádkový text do řádků (`textNaUzly`: odsazení = vnoření, předpony = styly, - = odrážka). Poznámka je na N/menu. Text řádku nese pro odečítač sr-only „sbaleno/rozbaleno, N podřízených“.
+- H ponoří do řádku, Shift+H zpět na celý dokument (`vynoritVse`, fokus na naposledy ponořený řádek).
