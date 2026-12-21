@@ -45,5 +45,5 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Šipky na tlačítkách řádku (#strom keydown): ↑/↓ řádky, → rozbalit/první podřízený, ← sbalit/nadřazený, Home/End; fokus vždy na Akce cílového řádku.
 - Jednopísmenné zkratky na tlačítku řádku: E upravit, M komentáře/odkazy/štítky, N poznámka, I a F4 emotikona, R přesun (F4 i při úpravě); po akci návrat na Akce.
 - Hlavní místo fokusu je text řádku (`.obsah`, tabindex=0 mimo editaci): šipky, Enter (upravit), Shift+Enter, Ctrl+Enter, Ctrl+M/Shift+F10, E/M/N/I/F4/R fungují na textu i na tlačítkách; po akcích, Escape a Uložit se fokus vrací na text řádku.
-- Markdownové předpony na začátku řádku (# až ######, - * •, 1. / 1), >, [] [x]) se převedou na styl/zaškrtávátko vždy, když se objeví (psaní, vložení, i před existující text), kromě stylů kód, odkaz, data, soubor.
+- Markdownové předpony na začátku řádku (# až ######, - * •, 1. / 1), >, [] [x]) se převedou na styl/zaškrtávátko až při ukončení úprav řádku (`prevedPredponu`: Escape, Uložit, přechod jinam, Enter, akce), kromě stylů kód, odkaz, data, soubor.
 - Klávesy na textu řádku WASD (W/S posun, A předsadit, D odsadit), čárka sbalit, tečka rozbalit, X zaškrtávátko/hotovo; fokus zůstává na textu řádku.

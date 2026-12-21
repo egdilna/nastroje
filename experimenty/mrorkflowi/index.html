@@ -785,6 +785,26 @@ const u=e.uzel;
 if(u.soubor)return false;
 return polaEditoru(u).every(([p])=>!String(u[p]||'').trim())&&!u.deti.length&&!u.poznamka&&!(u.komentare||[]).length&&!u.emoji;
 }
+/* Markdownové předpony na začátku textu se převedou až při ukončení úprav řádku (uložení):
+   # až ###### nadpis, - * • odrážka, 1. / 1) číslovaný bod, > citace, [] / [x] zaškrtávátko. */
+function prevedPredponu(e){
+if(!e||e.chybi)return false;
+const u=e.uzel;
+if(['kod','odkaz','data','soubor'].includes(u.styl)||u.soubor)return false;
+const m=String(u.text||'').match(/^(#{1,6}|[-*•]|\d+[.)]|>|\[ ?\]|\[[xX]\])[ \u00a0]+/);
+if(!m)return false;
+const pred=m[1];
+u.text=u.text.slice(m[0].length);
+let popis;
+if(/^\[/.test(pred)){u.ukol=true;if(/x/i.test(pred))u.hotovo=true;popis='Zaškrtávátko přidáno'+(u.hotovo?', hotovo':'')}
+else{
+const styl=pred[0]==='#'?'h'+pred.length:/^\d/.test(pred)?'cislo':pred==='>'?'citace':'odrazka';
+u.styl=nadpisZobrazenyNaUlozeny(styl);if(styl!=='odrazka'&&styl!=='cislo')delete u.druh;
+popis='Styl: '+STYLY.find(s=>s[0]===styl)[1];
+}
+zmena();hlas(popis);
+return true;
+}
 function uklidPrazdny(vyjimkaId){
 const e=stav.aktivni&&mapaRadku.get(stav.aktivni);
 if(!e||e.drzak.id===vyjimkaId||!jePrazdny(e))return false;
@@ -802,9 +822,10 @@ if($('dlg').open)return;
 const e=mapaRadku.get(stav.aktivni);
 if(e&&e.obsah.contains(ae))return;
 const k=stav.aktivni;
+const prevedeno=prevedPredponu(e);
 const smazan=uklidPrazdny();
 stav.aktivni=null;prestavIndex();
-if(smazan){zmena();render()}
+if(smazan||prevedeno){if(smazan)zmena();render()}
 else if(e&&e.obsah.isConnected)vykresliObsah(e);
 aktualizujNabidkyFiltru();konecUprav();
 dbg('Úpravy opuštěny: '+k);
@@ -825,6 +846,7 @@ return;
 navratBezEditace=false;
 if(stav.aktivni&&stav.aktivni!==klic){
 const p=mapaRadku.get(stav.aktivni);
+if(prevedPredponu(p)){stav.aktivni=null;prestavIndex();render();konecUprav();return aktivuj(klic,volby)}
 if(uklidPrazdny(e.drzak.id)){stav.aktivni=null;prestavIndex();zmena();render();konecUprav();return aktivuj(klic,volby)}
 stav.aktivni=klic;prestavIndex();if(p&&p.obsah.isConnected)vykresliObsah(p);konecUprav();
 }
@@ -843,6 +865,7 @@ function deaktivuj(){
 const e=mapaRadku.get(stav.aktivni);
 if(!e){stav.aktivni=null;return}
 const i=radky.indexOf(e),pred=i>0?radky[i-1].drzak.id:null;
+if(prevedPredponu(e)){stav.aktivni=null;prestavIndex();render();aktualizujNabidkyFiltru();konecUprav();const k=najdiKlicDrzaku(e.drzak.id);if(k)mapaRadku.get(k).obsah.focus();return}
 if(uklidPrazdny()){
 stav.aktivni=null;prestavIndex();zmena();render();aktualizujNabidkyFiltru();
 const k=pred&&najdiKlicDrzaku(pred);
@@ -857,24 +880,6 @@ function vstupEditoru(ev,entry,vstup){
 const u=entry.uzel,pole=vstup.dataset.pole;
 if(!editSnimek){snimek();editSnimek=true}
 let hodnota=vstup.value;
-/* markdownové zkratky na začátku řádku: # až ###### nadpis, - nebo * odrážka, 1. číslovaný bod,
-   > citace, [] nebo [x] zaškrtávátko. Platí, kdykoli se taková předpona na začátku objeví
-   (napsáním, vložením, i před už existujícím textem). */
-if(pole==='text'&&!['kod','odkaz','data','soubor'].includes(u.styl)&&!u.soubor&&ev.inputType&&ev.inputType.indexOf('insert')===0){
-const m=hodnota.match(/^(#{1,6}|[-*•]|\d+[.)]|>|\[ ?\]|\[[xX]\])[ \u00a0]/);
-if(m){
-const pred=m[1];const kurzor=Math.max(0,vstup.selectionStart-m[0].length);
-u.text=hodnota.slice(m[0].length);
-let popis;
-if(/^\[/.test(pred)){u.ukol=true;if(/x/i.test(pred))u.hotovo=true;popis='Zaškrtávátko přidáno'+(u.hotovo?', hotovo':'')}
-else{
-const styl=pred[0]==='#'?'h'+pred.length:/^\d/.test(pred)?'cislo':pred==='>'?'citace':'odrazka';
-u.styl=nadpisZobrazenyNaUlozeny(styl);if(styl!=='odrazka'&&styl!=='cislo')delete u.druh;
-popis='Styl: '+STYLY.find(s=>s[0]===styl)[1];
-}
-zmena(true);render();aktivuj(entry.klic,{kurzor,vynutit:true});hlas(popis);return;
-}
-}
 u[pole]=hodnota;
 zmena(true);
 const zrc=pole==='text'&&!entry.drzak.include&&!u.deti.length&&hodnota.trim().match(/^\{\{([^}]+)\}\}$/);
@@ -1073,6 +1078,7 @@ return;
 
 /* ---------- Operace nad stromem ---------- */
 function poOperaci(idDrzaku,volby){
+prevedPredponu(stav.aktivni&&mapaRadku.get(stav.aktivni));
 uklidPrazdny(idDrzaku);
 prestavIndex();stav.aktivni=null;render();aktualizujNabidkyFiltru();
 const k=idDrzaku&&najdiKlicDrzaku(idDrzaku);
