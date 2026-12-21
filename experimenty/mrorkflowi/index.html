@@ -64,7 +64,7 @@ a.wiki{color:#5b2b8a}
 .obsah ins{text-decoration:underline;text-decoration-color:#1e7b34;text-decoration-thickness:2px;background:#e6f4ea}
 .obsah del{text-decoration:line-through;text-decoration-color:#b3261e;background:#fbe9e7}
 .obsah mark{background:#fff176;color:inherit}
-.koment-pocet{margin-left:.4rem;font-size:.9rem;color:var(--sedy)}
+.koment-pocet{margin-left:.1rem;font-size:.9rem;color:var(--sedy)}
 .akce{flex:0 0 auto;font-size:.85rem;padding:.1rem .5rem;opacity:.75}
 .radek:hover .akce,.radek.aktivni .akce,.akce:focus,.akce[aria-expanded=true]{opacity:1}
 .poznamka{margin:0 0 .3rem 2.4rem;color:var(--sedy);font-size:.95rem;white-space:pre-wrap}
@@ -141,6 +141,8 @@ a.wiki{color:#c9a4f0}
 <label>Štítek<select id="f-stitek"><option value="">Všechny štítky</option></select></label>
 <label>Emotikona<select id="f-emoji"><option value="">Všechny emotikony</option></select></label>
 <label>Styl nebo označení<select id="f-styl"><option value="">Všechny styly</option></select></label>
+<label class="zaskrtavaci"><input type="checkbox" id="f-ukoly">Má úkoly</label>
+<label class="zaskrtavaci"><input type="checkbox" id="f-nesplnene">Má nesplněné úkoly</label>
 <label class="zaskrtavaci"><input type="checkbox" id="f-predci" checked>Zobrazovat nadřazené řádky</label>
 <label class="zaskrtavaci"><input type="checkbox" id="f-hotove">Skrýt hotové</label>
 <button type="button" id="f-zrusit">Zrušit filtr</button>
@@ -262,6 +264,14 @@ return t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,'$1').replace(/\*\*|`/g,'').trim()
 const RE_STITEK=/(^|[\s(,;])#([\p{L}\p{N}_\-\/]+)/gu;
 function stitkyTextu(t){const v=[];String(t||'').replace(RE_STITEK,(m,p,s)=>{v.push(s.toLowerCase());return m});return v}
 function stitkyUzlu(u){return stitkyTextu(u.text).concat(stitkyTextu(u.poznamka))}
+/* Úkoly v celém podstromu (bez řádku samotného), včetně podstromů zrcadel.
+   Každý uzel se počítá jednou, takže zrcadlo uvnitř téhož podstromu nic nezdvojí. */
+function ukolyPodstromu(u){
+const navstiveno=new Set([u.id]);let celkem=0,nesplneno=0;
+const projdi=x=>{for(const d of x.deti){const c=cil(d);if(!c||navstiveno.has(c.id))continue;navstiveno.add(c.id);
+if(c.styl==='ukol'){celkem++;if(!c.hotovo)nesplneno++}projdi(c)}};
+projdi(u);return{celkem,nesplneno};
+}
 function pocetPotomku(u){
 const navstiveno=new Set([u.id]);let n=0;
 const projdi=x=>{x.deti.forEach(d=>{n++;const c=cil(d);if(c&&!navstiveno.has(c.id)){navstiveno.add(c.id);projdi(c)}})};
@@ -294,10 +304,10 @@ hlas(zprava);
 }
 
 /* ---------- Stav pohledu ---------- */
-const stav={hoist:null,aktivni:null,filtrText:'',filtrStitek:'',filtrEmoji:'',filtrStyl:'',filtrPredci:true,skrytHotove:false};
+const stav={hoist:null,aktivni:null,filtrText:'',filtrStitek:'',filtrEmoji:'',filtrStyl:'',filtrUkoly:false,filtrNesplnene:false,filtrPredci:true,skrytHotove:false};
 let radky=[],mapaRadku=new Map(),editSnimek=false;
 function pohledKoren(){return(stav.hoist&&mapaUzlu.get(stav.hoist))||dok.koren}
-function filtrAktivni(){return!!(stav.filtrText.trim()||stav.filtrStitek||stav.filtrEmoji||stav.filtrStyl)}
+function filtrAktivni(){return!!(stav.filtrText.trim()||stav.filtrStitek||stav.filtrEmoji||stav.filtrStyl||stav.filtrUkoly||stav.filtrNesplnene)}
 function najdiKlicDrzaku(id){const e=radky.find(r=>r.drzak.id===id);return e?e.klic:null}
 function najdiKlicUzlu(id){const e=radky.find(r=>r.uzel.id===id);return e?e.klic:null}
 
@@ -324,6 +334,7 @@ for(const slovo of norm(stav.filtrText).split(/\s+/).filter(Boolean))if(!seno.in
 }
 if(stav.filtrStitek&&!stitkyUzlu(u).includes(stav.filtrStitek))return false;
 if(stav.filtrEmoji&&u.emoji!==stav.filtrEmoji)return false;
+if(stav.filtrUkoly||stav.filtrNesplnene){const uk=ukolyPodstromu(u);if(stav.filtrUkoly&&!uk.celkem)return false;if(stav.filtrNesplnene&&!uk.nesplneno)return false}
 if(stav.filtrStyl){const[druh,hod]=stav.filtrStyl.split(':');if(druh==='styl'&&(u.styl||'text')!==hod)return false;if(druh==='oznaceni'&&u.oznaceni!==hod)return false}
 return true;
 }
@@ -484,7 +495,8 @@ if(u.hotovo&&u.styl!=='ukol')za.push(el('span',{class:'sr-only',text:' (hotovo)'
 if(d.include)za.push(el('span',{class:'zrcadlo-znacka',title:'Zrcadlo jiného řádku'},el('span',{'aria-hidden':'true',text:'⧉'}),el('span',{class:'sr-only',text:' zrcadlo'})));
 if(entry.cyklus)za.push(el('span',{class:'wiki-chybi',text:' (zrcadlo by se zacyklilo)'}));
 const nk=(u.komentare||[]).length;
-if(nk)za.push(el('span',{class:'koment-pocet'},el('span',{'aria-hidden':'true',text:'💬 '+nk}),el('span',{class:'sr-only',text:' '+nk+' '+plural(nk,'komentář','komentáře','komentářů')})));
+if(nk)za.push(el('span',{class:'koment-pocet',title:nk+' '+plural(nk,'komentář','komentáře','komentářů'),text:' (💬 '+nk+')'}));
+if(!entry.cyklus){const uk=ukolyPodstromu(u);if(uk.celkem)za.push(el('span',{class:'koment-pocet',title:'nesplněné úkoly / všechny úkoly v podstromu',text:' (✅ '+uk.nesplneno+'/'+uk.celkem+')'}))}
 const vse=[...pred,hlavni,...za];
 if(u.styl==='h1'||u.styl==='h2'||u.styl==='h3'){
 const h=el({h1:'h2',h2:'h3',h3:'h4'}[u.styl]);h.append(...pred,hlavni);return[h,...za];
@@ -1098,6 +1110,8 @@ $('f-text').addEventListener('input',()=>{clearTimeout(filtrCasovac);filtrCasova
 $('f-stitek').addEventListener('change',()=>{stav.filtrStitek=$('f-stitek').value;stav.aktivni=null;render();oznamFiltr()});
 $('f-emoji').addEventListener('change',()=>{stav.filtrEmoji=$('f-emoji').value;stav.aktivni=null;render();oznamFiltr()});
 $('f-styl').addEventListener('change',()=>{stav.filtrStyl=$('f-styl').value;stav.aktivni=null;render();oznamFiltr()});
+$('f-ukoly').addEventListener('change',()=>{stav.filtrUkoly=$('f-ukoly').checked;stav.aktivni=null;render();oznamFiltr()});
+$('f-nesplnene').addEventListener('change',()=>{stav.filtrNesplnene=$('f-nesplnene').checked;stav.aktivni=null;render();oznamFiltr()});
 $('f-predci').addEventListener('change',()=>{stav.filtrPredci=$('f-predci').checked;stav.aktivni=null;render();hlas(stav.filtrPredci?'Nadřazené řádky se zobrazují':'Jen nalezené řádky bez nadřazených')});
 (function(){const sel=$('f-styl');
 sel.append(el('optgroup',{label:'Styl řádku'},...STYLY.map(([k,n])=>el('option',{value:'styl:'+k,text:n}))),
@@ -1106,8 +1120,8 @@ $('f-hotove').addEventListener('change',()=>{stav.skrytHotove=$('f-hotove').chec
 $('f-zrusit').addEventListener('click',()=>zrusitFiltr());
 function oznamFiltr(){if(filtrAktivni())hlas($('filtr-info').textContent);else hlas('Filtr zrušen')}
 function zrusitFiltr(tise){
-stav.filtrText='';stav.filtrStitek='';stav.filtrEmoji='';stav.filtrStyl='';
-$('f-text').value='';$('f-stitek').value='';$('f-emoji').value='';$('f-styl').value='';
+stav.filtrText='';stav.filtrStitek='';stav.filtrEmoji='';stav.filtrStyl='';stav.filtrUkoly=false;stav.filtrNesplnene=false;
+$('f-text').value='';$('f-stitek').value='';$('f-emoji').value='';$('f-styl').value='';$('f-ukoly').checked=false;$('f-nesplnene').checked=false;
 if(!tise){stav.aktivni=null;render();hlas('Filtr zrušen')}
 }
 function nastavFiltrStitku(s){
