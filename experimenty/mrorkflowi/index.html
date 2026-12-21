@@ -250,7 +250,19 @@ if(rodic&&!u.include){const t=norm(textBezEmoji(u)).trim();if(t&&!mapaTextu.has(
 u.deti.forEach(d=>projdi(d,u));
 };
 projdi(dok.koren,null);
+/* zpětné odkazy: kdo na řádek odkazuje přes [[…]] nebo {{…}} (v textu, poznámce, komentářích),
+   a která zrcadla ho ukazují */
+mapaZpetnych=new Map();
+const pridej=(cilId,zdroj,druh)=>{if(!cilId||cilId===zdroj.id)return;let m=mapaZpetnych.get(cilId);if(!m){m=[];mapaZpetnych.set(cilId,m)}if(!m.some(x=>x.uzel===zdroj&&x.druh===druh))m.push({uzel:zdroj,druh})};
+for(const u of mapaUzlu.values()){
+if(u===dok.koren)continue;
+if(u.include){pridej(u.include,u,'zrcadlo');continue}
+const vse=[u.text,u.poznamka].concat((u.komentare||[]).map(k=>k.text)).join('\n');
+vse.replace(/\[\[([^\]]+?)\]\]|\{\{([^}]+?)\}\}/g,(m,w,z)=>{const x=(w||z).trim();pridej(mapaUzlu.has(x)?x:mapaTextu.get(norm(x).trim()),u,'odkaz');return m});
 }
+}
+let mapaZpetnych=new Map();
+function zpetneOdkazy(u){return(u&&mapaZpetnych.get(u.id))||[]}
 function cil(drzak){return drzak&&drzak.include?(mapaUzlu.get(drzak.include)||null):drzak}
 function prostyText(u){
 if(!u)return '';
@@ -407,7 +419,7 @@ switch(p.druh){
 case 'slovo':v=senoUzlu(u).includes(p.h);break;
 case 'fraze':v=new RegExp('(^|[^\\p{L}\\p{N}])'+p.h.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','u').test(senoUzlu(u));break;
 case 'stitek':v=stitkyUzlu(u).includes(p.h);break;
-case 'is':v={hotovo:!!u.hotovo,complete:!!u.hotovo,nehotovo:jeUkol(u)&&!u.hotovo,ukol:jeUkol(u),todo:jeUkol(u),zrcadlo:false,oznaceno:!!u.oznaceni,vlozeno:u.oznaceni==='vlozeno',odstraneno:u.oznaceni==='smazano',zvyrazneno:u.oznaceni==='zvyrazneno',nadpis:jeNadpis(u),soubor:!!u.soubor}[p.h];break;
+case 'is':v={hotovo:!!u.hotovo,complete:!!u.hotovo,nehotovo:jeUkol(u)&&!u.hotovo,ukol:jeUkol(u),todo:jeUkol(u),zrcadlo:false,oznaceno:!!u.oznaceni,vlozeno:u.oznaceni==='vlozeno',odstraneno:u.oznaceni==='smazano',zvyrazneno:u.oznaceni==='zvyrazneno',nadpis:jeNadpis(u),soubor:!!u.soubor,odkazovany:zpetneOdkazy(u).length>0,backlinks:zpetneOdkazy(u).length>0}[p.h];break;
 case 'has':v={poznamka:!!u.poznamka,note:!!u.poznamka,komentar:!!(u.komentare||[]).length,emoji:!!u.emoji,odkaz:!!u.url||/\[\[|\]\(|https?:\/\//.test(u.text||''),deti:u.deti.length>0,stitek:stitkyUzlu(u).length>0,soubor:!!u.soubor}[p.h];break;
 case 'styl':v=(u.styl||'text')===p.h;break;
 default:v=false;
@@ -593,6 +605,10 @@ if(e.target.closest('a,input,button,label'))return;
 if(stav.aktivni!==entry.klic)aktivuj(entry.klic);
 });
 radek.append(obsah);
+{const nk=(u.komentare||[]).length,nz=entry.chybi?0:zpetneOdkazy(u).length;
+if(nk||nz){const casti=[];if(nk)casti.push('Komentáře '+nk);if(nz)casti.push('zpětné odkazy '+nz);
+radek.append(el('button',{type:'button',class:'akce vazby','data-zacatek':casti.join(', '),title:casti.join(', '),onclick:()=>dialogKomentaru(entry)},
+el('span',{'aria-hidden':'true',text:(nk?'💬 '+nk:'')+(nk&&nz?' ':'')+(nz?'↩ '+nz:'')})))}}
 const tlAkce=el('button',{type:'button',class:'akce','data-hloubka':hloubka,'aria-haspopup':'menu','aria-expanded':'false',onclick:ev=>otevriMenu(entry,ev.currentTarget)},'Akce');
 tlAkce._entry=entry;radek.append(tlAkce);tlacitkaAkci.push(tlAkce);
 entry.radek=radek;
@@ -613,6 +629,7 @@ function aktualizujPopisky(entry){
 if(!entry||!entry.radek)return;
 const nazev=zkracenyNazev(entry.uzel);
 entry.radek.querySelectorAll(':scope>.prepinac,:scope>.akce').forEach(b=>{
+if(b.classList.contains('vazby')&&b.dataset.zacatek){const p=b.dataset.zacatek+': '+nazev;b.setAttribute('aria-label',p);return}
 if(!b.dataset.zacatek)return;
 const p=b.dataset.zacatek+': '+nazev+(b.dataset.zbytek||'');
 b.setAttribute('aria-label',p);if(b.classList.contains('prepinac'))b.title=p;
@@ -1137,10 +1154,11 @@ sep('Obsah');
 pol(u.ukol?'Odebrat zaškrtávátko':'Přidat zaškrtávátko',()=>prepniZaskrtavatko(entry));
 pol(u.hotovo?'Zrušit označení hotovo':'Označit jako hotové',()=>prepniHotovo(entry),'Ctrl+Enter');
 pol(u.emoji?'Změnit emotikonu…':'Přidat emotikonu…',()=>dialogEmoji(entry));
-pol('Komentáře ('+(u.komentare||[]).length+')…',()=>dialogKomentaru(entry));
+pol('Komentáře ('+(u.komentare||[]).length+') a zpětné odkazy ('+zpetneOdkazy(u).length+')…',()=>dialogKomentaru(entry));
 pol(u.poznamka?'Upravit poznámku…':'Přidat poznámku…',()=>dialogPoznamky(entry),'Shift+Enter');
 pol('Vložit wiki odkaz…',()=>otevriVyberUzlu({rezim:'wiki',vylouceno:u.id,navrat:()=>aktivuj(entry.klic),vybrano:c=>{snimek();const n=textBezEmoji(c);u.text=(u.text?u.text.replace(/\s+$/,'')+' ':'')+'[['+c.id+']]';prestavIndex();zmena();render();setTimeout(()=>aktivuj(entry.klic),0);hlas('Vložen odkaz na '+n)}}),'[[');
 if(u.soubor){pol('Stáhnout soubor',()=>stahnoutSoubor(u));pol('Nahrát novou verzi souboru…',()=>novaVerzeSouboru(entry))}
+pol('Vložit ze šablony…',()=>dialogSablon(entry));
 pol('Vložit soubor pod řádek…',()=>vlozitSoubor(entry));
 pol('Vložit zrcadlo jiného řádku…',()=>otevriVyberUzlu({rezim:'zrcadlo',vylouceno:u.id,navrat:()=>aktivuj(entry.klic),vybrano:c=>{snimek();const z=novyUzel({include:c.id});delete z.text;const arr=entry.rodic.deti;arr.splice(arr.indexOf(d)+1,0,z);setTimeout(()=>poOperaci(z.id),0);hlas('Vloženo zrcadlo řádku '+prostyText(c))}}));
 if(d.include)pol('Přejít na originál zrcadla',()=>prejitNaOriginal(entry));
@@ -1295,10 +1313,23 @@ t.append(el('p',{text:'Řádek: '+(prostyText(u)||'prázdný řádek')}),el('lab
 tlacitka:[{t:'Uložit poznámku',hlavni:true,f:()=>{snimek();const v=ta.value.replace(/\s+$/,'');if(v)u.poznamka=v;else delete u.poznamka;zmena();render();aktualizujNabidkyFiltru();hlas(v?'Poznámka uložena':'Poznámka odebrána')}},{t:'Zrušit'}]});
 }
 function dialogKomentaru(entry){
-const u=entry.uzel;
+const u=entry.uzel;let hotovoKom=false;
 const kresli=t=>{
 t.replaceChildren();
 t.append(el('p',{text:'Řádek: '+(prostyText(u)||'prázdný řádek')}));
+const zpet=zpetneOdkazy(u);
+t.append(el('h3',{text:'Zpětné odkazy ('+zpet.length+')'}));
+if(zpet.length){
+const ulz=el('ul',{class:'vysledky','aria-label':'Zpětné odkazy'});
+zpet.forEach(({uzel:z,druh})=>{
+const r=mapaRodicu.get(z.id);
+const nazevZ=druh==='zrcadlo'?'Zrcadlo v: '+(r&&r!==dok.koren?prostyText(r)||'prázdný řádek':'nejvyšší úroveň'):(prostyText(z)||'prázdný řádek');
+ulz.append(el('li',null,el('a',{href:'#h-'+z.id,onclick:ev=>{ev.preventDefault();hotovoKom=true;$('dlg').close();setTimeout(()=>prejdiNaUzel(z),0)}},nazevZ),
+druh!=='zrcadlo'&&r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null));
+});
+t.append(ulz);
+}else t.append(el('p',{text:'Na tento řádek nic neodkazuje.'}));
+t.append(el('h3',{text:'Komentáře ('+(u.komentare||[]).length+')'}));
 const seznam=u.komentare||[];
 if(seznam.length){
 const ul=el('ul',{class:'komentare','aria-label':'Komentáře'});
@@ -1315,7 +1346,8 @@ const v=ta.value.trim();if(!v){ta.focus();return}
 snimek();(u.komentare=u.komentare||[]).push({id:noveId(),text:v,cas:new Date().toISOString()});
 zmena();render();kresli(t);hlas('Komentář přidán');t.querySelector('textarea').focus()}},'Přidat komentář')));
 };
-otevriDialog({nadpis:'Komentáře',navrat:navratK(entry),prvni:'textarea',telo:kresli,tlacitka:[{t:'Zavřít'}]});
+const navrat=navratK(entry);
+otevriDialog({nadpis:'Komentáře a zpětné odkazy',navrat:()=>{if(!hotovoKom)navrat()},prvni:'textarea',telo:kresli,tlacitka:[{t:'Zavřít'}]});
 }
 function otevriVyberUzlu({rezim,vylouceno,vybrano,navrat}){
 let hotovo=false;
@@ -1357,7 +1389,7 @@ function dialogNapovedy(){
 const z=[['Enter','nový řádek (rozdělí text u kurzoru); na začátku řádku vloží prázdný řádek nad'],['Shift+Enter','poznámka k řádku'],['Ctrl+Enter / Cmd+Enter','hotovo / nehotovo'],
 ['Tab, Shift+Tab','odsadit, předsadit (v řádcích se dvěma poli Tab nejdřív přejde do druhého pole)'],['Alt+Shift+→ / ←','odsadit, předsadit'],
 ['šipka nahoru / dolů','předchozí / další řádek'],['Ctrl+Shift+↑ / ↓ nebo Alt+Shift+↑ / ↓','posunout řádek'],['Ctrl+.','sbalit / rozbalit'],
-['Ctrl+] / Ctrl+[','ponořit se do řádku / vynořit se'],['Shift+F10, klávesa Menu nebo Ctrl+M','menu akcí řádku'],['Alt+W','paleta příkazů (i tlačítko Příkazy…)'],['Ctrl+J','přejít na libovolný řádek'],['Alt+Ctrl+M','přesunout řádek jinam (i s podřízenými)'],
+['Ctrl+] / Ctrl+[','ponořit se do řádku / vynořit se'],['Shift+F10, klávesa Menu nebo Ctrl+M','menu akcí řádku'],['Alt+W','paleta příkazů (i tlačítko Příkazy…)'],['#šablona','řádek se tímto štítkem je šablona; Akce > Vložit ze šablony zkopíruje jeho podřízené řádky'],['Ctrl+J','přejít na libovolný řádek'],['Alt+Ctrl+M','přesunout řádek jinam (i s podřízenými)'],
 ['Escape nebo tlačítko Uložit','ukončit úpravy a uložit (fokus na tlačítko Akce)'],
 ['prázdný řádek','zmizí sám, jakmile ho opustíte'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['[[','vyhledat řádek a vložit na něj wiki odkaz [[ID]]']];
 const zn=[['#štítek, @štítek','štítek (i v hodnotě datového řádku a v poznámce); e-mail ani kotva v adrese se za štítek nepovažují'],['[[ID]]','wiki odkaz na řádek — ukazuje vždy jeho aktuální název (ID zkopírujete v menu Akce)'],['{{ID}}','samotné na řádku udělá zrcadlo řádku, uvnitř textu vloží jeho aktuální text'],['[název](https://…)','odkaz v textu'],['**tučně**, *kurzíva*, `kód`','zvýraznění'],
@@ -2248,6 +2280,45 @@ kresli();
 /* =============================================================
    SKOK NA ŘÁDEK (Ctrl+J)
    ============================================================= */
+/* =============================================================
+   ŠABLONY — řádek se štítkem #šablona. Použití zkopíruje jeho podřízené
+   řádky pod vybraný řádek; je-li vybraný řádek prázdný, převezme i text
+   šablony (bez štítku), styl, emotikonu a zaškrtávátko.
+   ============================================================= */
+function sablony(){return[...mapaUzlu.values()].filter(u=>u!==dok.koren&&!u.include&&stitkyUzlu(u).includes('šablona'))}
+function bezStitkuSablona(t){return String(t||'').replace(/(^|\s)#šablona(?=$|[\s,;.)])/giu,'$1').replace(/\s{2,}/g,' ').trim()}
+function pouzitSablonu(entry,sab){
+snimek();
+const u=entry.uzel;
+const kopie=sab.deti.map(d=>hlubokaKopie(cil(d)||d)).map(k=>{if(k.include===undefined)return k;return k});
+if(!polaEditoru(u).some(([p])=>String(u[p]||'').trim())){
+u.text=bezStitkuSablona(sab.text);
+['styl','druh','emoji','ukol','pole','url','oznaceni'].forEach(k=>{if(sab[k]!==undefined)u[k]=sab[k];});
+}
+u.deti.push(...kopie);delete entry.drzak.sbaleno;
+poOperaci(entry.drzak.id);
+hlas('Použita šablona '+(bezStitkuSablona(textBezEmoji(sab))||'bez názvu')+', vloženo '+kopie.length+' '+plural(kopie.length,'řádek','řádky','řádků'));
+}
+function dialogSablon(entry){
+const seznam=sablony();
+otevriDialog({nadpis:'Vložit ze šablony',navrat:navratK(entry),telo:t=>{
+if(!seznam.length){t.append(el('p',{text:'Žádná šablona. Šablonou je každý řádek se štítkem #šablona; jeho podřízené řádky se při použití zkopírují.'}));return}
+t.append(el('p',{text:'Podřízené řádky šablony se zkopírují pod řádek: '+(prostyText(entry.uzel)||'prázdný řádek')}));
+const ul=el('ul',{class:'vysledky','aria-label':'Šablony'});
+seznam.forEach(sab=>ul.append(el('li',null,el('a',{href:'#h-'+sab.id,onclick:ev=>{ev.preventDefault();$('dlg').close();setTimeout(()=>pouzitSablonu(entry,sab),0)}},(sab.emoji?sab.emoji+' ':'')+(bezStitkuSablona(textBezEmoji(sab))||'šablona bez názvu')),
+el('span',{class:'cesta-uzlu',text:' — '+sab.deti.length+' '+plural(sab.deti.length,'řádek','řádky','řádků')}))));
+t.append(ul);
+},tlacitka:[{t:'Zrušit'}]});
+}
+function prejdiNaUzel(c){
+const r=mapaRodicu.get(c.id);
+stav.hoist=r&&r!==dok.koren?r.id:null;stav.aktivni=null;
+if(filtrAktivni())zrusitFiltr(true);
+history.replaceState(null,'',location.pathname+location.search+(stav.hoist?'#h-'+stav.hoist:''));
+render();
+const k=najdiKlicDrzaku(c.id);if(k)aktivuj(k);
+hlas('Řádek '+(prostyText(c)||'prázdný řádek'));
+}
 function dialogSkoku(){
 otevriVyberUzlu({rezim:'skok',vylouceno:null,navrat:()=>{if(stav.aktivni&&mapaRadku.get(stav.aktivni))aktivuj(stav.aktivni);else zamerPrvni()},vybrano:c=>{
 const r=mapaRodicu.get(c.id);
