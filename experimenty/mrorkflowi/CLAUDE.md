@@ -66,3 +66,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Dialog komentářů začíná textem řádku a poznámkou (`sOdebiranim`): za každým štítkem tlačítko ✕ (`odeberStitekZTextu`), za každým wiki odkazem ✕, které odkaz zruší a nechá zobrazený název (`zrusWikiOdkaz`). V sekci Štítky je za každým štítkem ✕ pro odebrání z textu i poznámky.
 - `rezimBezEditace`: dialog otevřený mimo editaci (nastaví `otevriDialog`) zakáže `aktivuj` otevírat editaci (kromě `vynutit` a prázdného řádku) až do další klávesy/kliknutí mimo dialog — platí pro všechny dialogy (šablony, přesun, emotikona, štítky…).
 - Prázdný upravovaný řádek se nesmaže, když fokus jde na jeho vlastní tlačítko Akce (`kontrolaOpusteni`); uklidí se, až fokus odejde z řádku (globální `focusin`).
+- Editace řádku stylu data dává fokus do hodnoty; do názvu pole jen když je prázdný (nový řádek).
