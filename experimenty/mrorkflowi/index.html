@@ -1971,7 +1971,9 @@ const koren=pohledKoren();
 posunNadpisu=spocitejPosunNadpisu(koren);
 const vysledek=filtrAktivni()?spocitejShody(koren):null;
 const vystup=[];
-const projdi=(rodic,uroven,cesta,rodicCislo)=>{
+/* seznam = hloubka v seznamu (jen odrážky a číslované body); ostatní řádky jsou 0 — export
+   je dokument, ne osnova: hierarchie se projeví jen u vnořených seznamů. */
+const projdi=(rodic,uroven,cesta,rodicCislo,rodicSeznam)=>{
 let citac=0;
 for(const d of rodic.deti){
 const u=cil(d);if(!u||cesta.has(u.id))continue;
@@ -1979,12 +1981,15 @@ if(vysledek&&!vysledek.shody.has(u.id))continue;
 if(stav.skrytHotove&&u.hotovo)continue;
 if(u.styl==='cislo')citac++;else citac=0;
 const cislo=u.styl==='cislo'?formatCislo(citac,u.druh,rodicCislo):'';
-if(!vysledek||stav.filtrPredci||vysledek.primo.has(u.id))vystup.push({u,uroven:vysledek&&!stav.filtrPredci?0:uroven,cislo});
+const jeSez=u.styl==='odrazka'||u.styl==='cislo';
+const plochy=vysledek&&!stav.filtrPredci;
+const seznam=jeSez?(plochy?1:rodicSeznam+1):0;
+if(!vysledek||stav.filtrPredci||vysledek.primo.has(u.id))vystup.push({u,uroven:plochy?0:uroven,cislo,seznam});
 const nc=new Set(cesta);nc.add(u.id);
-projdi(u,uroven+1,nc,cislo);
+projdi(u,uroven+1,nc,cislo,seznam);
 }
 };
-projdi(koren,0,new Set([koren.id]),'');
+projdi(koren,0,new Set([koren.id]),'',0);
 return vystup;
 }
 function nazevExportu(){
@@ -1997,36 +2002,49 @@ hlas('Export do '+format+': '+n+' '+plural(n,'řádek','řádky','řádků')+(fi
 }
 function exportMarkdown(){
 const polozky=polozkyExportu();
-const radkyMd=['# '+nazevExportu(),''];
-for(const{u,uroven,cislo}of polozky){
-const odsaz='  '.repeat(uroven);
+const bloky=[];/* {text, seznam:bool} */
+for(const{u,cislo,seznam}of polozky){
 const tx=rozbalOdkazy(u.text,0,true);
 let t;
 switch(u.styl){
-case 'h1':case 'h2':case 'h3':case 'h4':case 'h5':case 'h6':t='**'+tx+'**';break;
 case 'odkaz':t=u.url?'['+(tx||u.url)+']('+u.url+')':tx;break;
 case 'data':t='**'+(u.pole||'')+':** '+tx;break;
 case 'kod':t='`'+u.text+'`';break;
 case 'strong':t='**'+tx+'**';break;
 case 'em':t='*'+tx+'*';break;
-case 'citace':t='> '+tx;break;
 default:t=tx;
 }
-if(u.soubor){t=(tx?tx+': ':'')+'['+u.soubor.nazev+']('+encodeURI(u.soubor.cesta.split('/').pop())+')';
-}
+if(u.soubor)t=(tx?tx+': ':'')+'['+u.soubor.nazev+']('+encodeURI(u.soubor.cesta.split('/').pop())+')';
 if(u.emoji)t=u.emoji+' '+t;
 if(u.oznaceni==='vlozeno')t='{++'+t+'++}';
 else if(u.oznaceni==='smazano')t='{--'+t+'--}';
 else if(u.oznaceni==='zvyrazneno')t='{=='+t+'==}';
-let znacka='- ';
-if(u.styl==='cislo')znacka=cislo+' ';
-if(jeUkol(u))znacka=znacka+'['+(u.hotovo?'x':' ')+'] ';
-else if(u.hotovo)t='~~'+t+'~~';
-radkyMd.push(odsaz+znacka+t);
-if(u.poznamka)rozbalOdkazy(u.poznamka,0,true).split('\n').forEach(r=>radkyMd.push(odsaz+'  '+r));
-(u.komentare||[]).forEach(k=>radkyMd.push(odsaz+'  > 💬 '+rozbalOdkazy(k.text,0,true).replace(/\n/g,' ')));
+if(u.hotovo&&!jeUkol(u))t='~~'+t+'~~';
+(u.komentare||[]).forEach(k=>{t+=' {>>'+rozbalOdkazy(k.text,0,true).replace(/\n/g,' ')+'<<}'});
+const ukol=jeUkol(u)?'['+(u.hotovo?'x':' ')+'] ':'';
+let radek,jeSeznam=false,odsazPozn='';
+if(jeNadpis(u)){radek='#'.repeat(Math.min(6,urovenNadpisu(u)))+' '+ukol+t}
+else if(seznam>0){
+const odsaz='    '.repeat(seznam-1);
+const znacka=u.styl==='cislo'?(/^\d+\.$/.test(cislo)?cislo:'1.'):'-';
+radek=odsaz+znacka+' '+ukol+t;jeSeznam=true;odsazPozn=odsaz+'    ';
 }
-stahni(nazevExportu()+'.md',radkyMd.join('\n')+'\n','text/markdown');
+else if(ukol){radek='- '+ukol+t;jeSeznam=true;odsazPozn='    '}
+else if(u.styl==='citace'){radek='> '+t}
+else if(u.styl==='kod'){radek='```\n'+u.text+'\n```'}
+else radek=t;
+bloky.push({text:radek,seznam:jeSeznam,typ:jeSeznam?(seznam<=1?(u.styl==='cislo'?'ol':'ul'):'vnoreny'):''});
+if(u.poznamka){
+const pz=rozbalOdkazy(u.poznamka,0,true).split('\n').map(r=>odsazPozn+r).join('\n');
+bloky.push({text:pz,seznam:jeSeznam,poznamka:true});
+}
+}
+let out='';
+bloky.forEach((b,i)=>{
+if(i>0){const p=bloky[i-1];const stejny=p.seznam&&b.seznam&&!b.poznamka&&!p.poznamka&&!(b.typ!=='vnoreny'&&p.typ!=='vnoreny'&&p.typ!==b.typ);out+=stejny?'\n':'\n\n'}
+out+=b.text;
+});
+stahni(nazevExportu()+'.md',out+'\n','text/markdown');
 oznamExport(polozky,'Markdownu');
 }
 
@@ -2142,9 +2160,10 @@ return w;
 const symboly=['•'];
 let cisloRevize=100000;const komentareWord=[];const casRevize=new Date().toISOString().replace(/\.\d+Z$/,'Z');
 const odsazeni=ur=>360*(ur+1);
-let telo='<w:p><w:pPr><w:pStyle w:val="Nazev"/></w:pPr>'+beh(nazevExportu())+'</w:p>';
-for(const{u,uroven,cislo}of polozky){
-const ur=Math.min(uroven,8);
+let telo='';
+for(const{u,cislo,seznam}of polozky){
+/* dokument, ne osnova: odsazuje se jen uvnitř seznamů */
+const lv=seznam>0?Math.min(seznam-1,8):0;
 /* Vloženo a odstraněno jsou skutečné revize Wordu (sledované změny w:ins / w:del),
    zvýrazněno je zvýraznění textu — Word pro něj samostatný typ revize nemá. */
 const revize=u.oznaceni==='vlozeno'||u.oznaceni==='smazano'?u.oznaceni:'';
@@ -2155,14 +2174,16 @@ if(jeUkol(u))obsah+=beh((u.hotovo?'☑':'☐')+' ');
 if(u.emoji)obsah+=beh(u.emoji+' ',zaklad);
 if(jeNadpis(u)){
 pPr='<w:pStyle w:val="Nadpis'+Math.min(urovenNadpisu(u),6)+'"/>';
-}else if(u.styl==='cislo'||u.styl==='citace'||u.styl==='kod'){
-pPr='<w:pStyle w:val="Odstavecseznamu"/><w:ind w:left="'+odsazeni(ur)+'" w:hanging="360"/>';
-if(u.styl==='cislo')obsah=beh(cislo+' ')+obsah;
-}else{
-const sym=u.styl==='odrazka'&&u.druh?u.druh:'•';
+}else if(u.styl==='cislo'){
+pPr='<w:pStyle w:val="Odstavecseznamu"/><w:ind w:left="'+odsazeni(lv)+'" w:hanging="360"/>';
+obsah=beh(cislo+'\t')+obsah;
+}else if(u.styl==='odrazka'){
+const sym=u.druh||'•';
 let i=symboly.indexOf(sym);if(i<0){symboly.push(sym);i=symboly.length-1}
-pPr='<w:pStyle w:val="Odstavecseznamu"/><w:numPr><w:ilvl w:val="'+ur+'"/><w:numId w:val="'+(i+1)+'"/></w:numPr>';
-}
+pPr='<w:pStyle w:val="Odstavecseznamu"/><w:numPr><w:ilvl w:val="'+lv+'"/><w:numId w:val="'+(i+1)+'"/></w:numPr>';
+}else if(u.styl==='citace'){
+pPr='<w:pStyle w:val="Citace"/>';
+}else pPr='';
 switch(u.styl){
 case 'odkaz':obsah+=u.url?odkaz(u.text||u.url,u.url,zaklad):beh(u.text,zaklad);break;
 case 'data':obsah+=beh((u.pole||'')+': ',Object.assign({},zaklad,{b:true}))+inline(u.text,zaklad);break;
@@ -2186,9 +2207,8 @@ komentareWord.push('<w:comment w:id="'+cid+'" w:author="mrorkflowi" w:initials="
 String(k.text||'').split('\n').map(r=>'<w:p>'+inline(r,{revize:true})+'</w:p>').join('')+'</w:comment>');
 obsah='<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+cid+'"/><w:r><w:commentReference w:id="'+cid+'"/></w:r>';
 }
-telo+='<w:p><w:pPr>'+pPr+'</w:pPr>'+obsah+'</w:p>';
-const odsazPozn='<w:pPr><w:ind w:left="'+(odsazeni(ur)+360)+'"/></w:pPr>';
-if(u.poznamka)telo+=poznamkaWord(u.poznamka,odsazeni(ur)+360);
+telo+='<w:p>'+(pPr?'<w:pPr>'+pPr+'</w:pPr>':'')+obsah+'</w:p>';
+if(u.poznamka)telo+=poznamkaWord(u.poznamka,seznam>0?odsazeni(lv):0);
 }
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+telo+
 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
@@ -2202,6 +2222,7 @@ const styly='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles 
 '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'+
 '<w:style w:type="paragraph" w:styleId="Nazev"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:sz w:val="48"/></w:rPr></w:style>'+
 nadpis('Nadpis1','heading 1',0,32)+nadpis('Nadpis2','heading 2',1,28)+nadpis('Nadpis3','heading 3',2,26)+nadpis('Nadpis4','heading 4',3,24)+nadpis('Nadpis5','heading 5',4,22)+nadpis('Nadpis6','heading 6',5,22)+
+'<w:style w:type="paragraph" w:styleId="Citace"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="567" w:right="567"/></w:pPr><w:rPr><w:i/><w:color w:val="404040"/></w:rPr></w:style>'+
 '<w:style w:type="paragraph" w:styleId="Odstavecseznamu"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:contextualSpacing/></w:pPr></w:style>'+
 '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>';
 const relaceDok='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
