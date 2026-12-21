@@ -73,6 +73,7 @@ a.wiki{color:#5b2b8a}
 .editor input.h2{font-size:1.25rem;font-weight:600}
 .editor input.h3{font-size:1.1rem;font-weight:600}
 .editor input.kod{font-family:ui-monospace,Menlo,Consolas,monospace}
+.editor .ulozit-radek{flex:0 0 auto;padding:.15rem .6rem}
 .editor .popis-pole{font-size:.85rem;color:var(--sedy)}
 .menu{position:absolute;right:0;top:100%;z-index:20;margin:0;padding:.3rem 0;list-style:none;background:#fff;border:1px solid var(--linka);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.18);min-width:18rem;max-height:70vh;overflow:auto}
 .menu [role=menuitem],.menu [role=menuitemradio]{display:flex;justify-content:space-between;gap:1rem;width:100%;text-align:left;border:0;border-radius:0;background:transparent;color:var(--text);padding:.3rem .8rem}
@@ -542,8 +543,26 @@ vstup.addEventListener('paste',ev=>vlozeniDoEditoru(ev,entry,vstup));
 vstup.addEventListener('focusout',()=>setTimeout(kontrolaOpusteni,0));
 box.append(vstup);
 });
+box.append(el('button',{type:'button',class:'ulozit-radek',
+onmousedown:ev=>ev.preventDefault(),onpointerdown:ev=>ev.preventDefault(),
+onclick:()=>{deaktivuj();if(ghCesta)ulozNaGitHub({rucne:true});else{ulozLokalne();hlas('Uloženo')}}},'Uložit'));
 entry.obsah.replaceChildren(box);
 return box;
+}
+/* Prázdný řádek nemá existovat: kdo ho opustí bez obsahu, tomu zmizí. */
+function jePrazdny(e){
+if(!e||e.chybi||e.drzak.include)return false;
+const u=e.uzel;
+return polaEditoru(u).every(([p])=>!String(u[p]||'').trim())&&!u.deti.length&&!u.poznamka&&!(u.komentare||[]).length&&!u.emoji;
+}
+function uklidPrazdny(vyjimkaId){
+const e=stav.aktivni&&mapaRadku.get(stav.aktivni);
+if(!e||e.drzak.id===vyjimkaId||!jePrazdny(e))return false;
+const arr=e.rodic.deti,i=arr.indexOf(e.drzak);
+if(i<0)return false;
+arr.splice(i,1);
+dbg('Prázdný řádek odstraněn');
+return true;
 }
 function kontrolaOpusteni(){
 if(!stav.aktivni)return;
@@ -552,15 +571,22 @@ if(ae&&(ae.closest('dialog')||ae.closest('.menu')))return;
 if($('dlg').open)return;
 const e=mapaRadku.get(stav.aktivni);
 if(e&&e.obsah.contains(ae))return;
-const k=stav.aktivni;stav.aktivni=null;prestavIndex();
-if(e&&e.obsah.isConnected)vykresliObsah(e);
-aktualizujNabidkyFiltru();
+const k=stav.aktivni;
+const smazan=uklidPrazdny();
+stav.aktivni=null;prestavIndex();
+if(smazan){zmena();render()}
+else if(e&&e.obsah.isConnected)vykresliObsah(e);
+aktualizujNabidkyFiltru();konecUprav();
 dbg('Úpravy opuštěny: '+k);
 }
 function aktivuj(klic,volby){
 volby=volby||{};
 const e=mapaRadku.get(klic);if(!e)return;
-if(stav.aktivni&&stav.aktivni!==klic){const p=mapaRadku.get(stav.aktivni);stav.aktivni=klic;prestavIndex();if(p&&p.obsah.isConnected)vykresliObsah(p)}
+if(stav.aktivni&&stav.aktivni!==klic){
+const p=mapaRadku.get(stav.aktivni);
+if(uklidPrazdny(e.drzak.id)){stav.aktivni=null;prestavIndex();zmena();render();konecUprav();return aktivuj(klic,volby)}
+stav.aktivni=klic;prestavIndex();if(p&&p.obsah.isConnected)vykresliObsah(p);konecUprav();
+}
 stav.aktivni=klic;editSnimek=false;
 const box=vykresliObsah(e);
 if(!box){stav.aktivni=null;e.radek.querySelector('.akce').focus();return}
@@ -572,9 +598,17 @@ const poz=volby.kurzor==='zacatek'?0:(typeof volby.kurzor==='number'?Math.min(vo
 try{v.setSelectionRange(poz,poz)}catch(_){}
 }
 function deaktivuj(){
-const e=mapaRadku.get(stav.aktivni);stav.aktivni=null;prestavIndex();
-if(!e)return;
-vykresliObsah(e);aktualizujNabidkyFiltru();
+const e=mapaRadku.get(stav.aktivni);
+if(!e){stav.aktivni=null;return}
+const i=radky.indexOf(e),pred=i>0?radky[i-1].drzak.id:null;
+if(uklidPrazdny()){
+stav.aktivni=null;prestavIndex();zmena();render();aktualizujNabidkyFiltru();
+const k=pred&&najdiKlicDrzaku(pred);
+if(k)mapaRadku.get(k).radek.querySelector('.akce').focus();else $('tl-pridat').focus();
+hlas('Prázdný řádek nevznikl');return;
+}
+stav.aktivni=null;prestavIndex();
+vykresliObsah(e);aktualizujNabidkyFiltru();konecUprav();
 e.radek.querySelector('.akce').focus();
 }
 function vstupEditoru(ev,entry,vstup){
@@ -589,7 +623,7 @@ u.text=hodnota.slice(m[0].length);u.styl=styl;zmena();
 render();aktivuj(entry.klic,{kurzor:'zacatek'});hlas('Styl: '+STYLY.find(s=>s[0]===styl)[1]);return}}
 }
 u[pole]=hodnota;
-zmena();
+zmena(true);
 const zrc=pole==='text'&&!entry.drzak.include&&!u.deti.length&&hodnota.trim().match(/^\{\{([^}]+)\}\}$/);
 if(zrc){
 const c=mapaUzlu.get(zrc[1].trim());
@@ -708,16 +742,15 @@ if(j>=0&&j<radky.length)aktivuj(radky[j].klic,{kurzor:k==='ArrowUp'?'konec':'kon
 else hlas(k==='ArrowUp'?'První řádek':'Poslední řádek');
 return;
 }
-if(k==='Backspace'&&!mod){
-const prazdny=polaEditoru(u).every(([p])=>!(u[p]||''));
-if(prazdny&&!u.deti.length&&vstup.selectionStart===0&&vstup.selectionEnd===0){zastav();smazat(entry,{naKonecPredchoziho:true});return}
-}
 }
 
 /* ---------- Operace nad stromem ---------- */
 function poOperaci(idDrzaku,volby){
-prestavIndex();stav.aktivni=null;zmena();render();aktualizujNabidkyFiltru();
+uklidPrazdny(idDrzaku);
+prestavIndex();stav.aktivni=null;render();aktualizujNabidkyFiltru();
 const k=idDrzaku&&najdiKlicDrzaku(idDrzaku);
+/* nový prázdný řádek se na GitHub neposílá — uloží se, až v něm něco bude */
+zmena(!!(k&&jePrazdny(mapaRadku.get(k))));
 if(k)aktivuj(k,volby);
 }
 function novyRadekPo(entry,volby){
@@ -1106,8 +1139,8 @@ function dialogNapovedy(){
 const z=[['Enter','nový řádek (rozdělí text u kurzoru); na začátku řádku vloží prázdný řádek nad'],['Shift+Enter','poznámka k řádku'],['Ctrl+Enter / Cmd+Enter','hotovo / nehotovo'],
 ['Tab, Shift+Tab','odsadit, předsadit (v řádcích se dvěma poli Tab nejdřív přejde do druhého pole)'],['Alt+Shift+→ / ←','odsadit, předsadit'],
 ['šipka nahoru / dolů','předchozí / další řádek'],['Ctrl+Shift+↑ / ↓ nebo Alt+Shift+↑ / ↓','posunout řádek'],['Ctrl+.','sbalit / rozbalit'],
-['Ctrl+] / Ctrl+[','ponořit se do řádku / vynořit se'],['Shift+F10, klávesa Menu nebo Ctrl+M','menu akcí řádku'],['Escape','ukončit úpravy (fokus na tlačítko Akce)'],
-['Backspace na prázdném řádku','smazat řádek'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['[[','vyhledat řádek a vložit na něj wiki odkaz [[ID]]']];
+['Ctrl+] / Ctrl+[','ponořit se do řádku / vynořit se'],['Shift+F10, klávesa Menu nebo Ctrl+M','menu akcí řádku'],['Escape nebo tlačítko Uložit','ukončit úpravy a uložit (fokus na tlačítko Akce)'],
+['prázdný řádek','zmizí sám, jakmile ho opustíte'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['[[','vyhledat řádek a vložit na něj wiki odkaz [[ID]]']];
 const zn=[['#štítek','štítek (i v hodnotě datového řádku a v poznámce)'],['[[ID]]','wiki odkaz na řádek — ukazuje vždy jeho aktuální název (ID zkopírujete v menu Akce)'],['{{ID}}','samotné na řádku udělá zrcadlo řádku, uvnitř textu vloží jeho aktuální text'],['[název](https://…)','odkaz v textu'],['**tučně**, *kurzíva*, `kód`','zvýraznění'],
 ['- mezera, 1. mezera, [] mezera, # mezera, > mezera','na začátku prázdného textového řádku změní styl']];
 const tab=(pole,a,b)=>el('table',{class:'zkratky'},el('thead',null,el('tr',null,el('th',{scope:'col',text:a}),el('th',{scope:'col',text:b}))),el('tbody',null,...pole.map(([x,y])=>el('tr',null,el('th',{scope:'row',text:x}),el('td',{text:y})))));
@@ -1282,17 +1315,26 @@ if(ghKonflikt){nastavStav('Konflikt: soubor '+ghCesta+' se v repozitáři mezit�
 if(!ghNacteno){nastavStav('Ukládání na GitHub pozastaveno: soubor '+ghCesta+' se nepodařilo načíst, aby se nepřepsal. Načtěte ho znovu v okně Soubor a GitHub.','chyba');return}
 if(!ghToken()){nastavStav('Soubor '+ghCesta+' — chybí GitHub token, ukládat nelze.','varovani');return}
 if(ghUklada){nastavStav('Ukládám na GitHub…');return}
-if(cisloZmeny!==ulozenaZmena)nastavStav('Neuložené změny — '+ghCesta+(autoukladaniZapnute()?' (uloží se automaticky)':''));
+if(cisloZmeny!==ulozenaZmena)nastavStav('Neuložené změny — '+ghCesta+(autoukladaniZapnute()?(cekaPoUpravach?' (uloží se po dokončení úprav řádku)':' (ukládá se)'):''));
 else nastavStav('Uloženo na GitHub: '+ghCesta);
 }
 
 /* ---------- Změna dat a ukládání ---------- */
-function zmena(){
+/* psani=true: změna textu při psaní — na GitHub se ukládá až po skončení úprav řádku
+   (konecUprav), ne po každém písmenu. Ostatní změny (akce) se uloží hned po chvilce. */
+let cekaPoUpravach=false;
+function zmena(psani){
 cisloZmeny++;
 clearTimeout(lokalniCasovac);lokalniCasovac=setTimeout(ulozLokalne,600);
-if(ghCesta&&autoukladaniZapnute()&&ghNacteno&&!ghKonflikt){clearTimeout(ukladaciCasovac);ukladaciCasovac=setTimeout(()=>ulozNaGitHub({}),2000)}
+if(psani){cekaPoUpravach=true;obnovStav();return}
+planujUlozeni();
 obnovStav();
 }
+function planujUlozeni(){
+cekaPoUpravach=false;
+if(ghCesta&&autoukladaniZapnute()&&ghNacteno&&!ghKonflikt){clearTimeout(ukladaciCasovac);ukladaciCasovac=setTimeout(()=>ulozNaGitHub({}),800)}
+}
+function konecUprav(){if(cekaPoUpravach)planujUlozeni()}
 function ulozLokalne(){
 try{localStorage.setItem(SK_PRACOVNI,JSON.stringify({cesta:ghCesta,dok}))}catch(e){dbg('Lokální uložení selhalo: '+e.message,true)}
 if(!ghCesta)ulozenaZmena=cisloZmeny;
