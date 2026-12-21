@@ -84,6 +84,10 @@ a.wiki{color:#5b2b8a}
 .editor input.h2{font-size:1.25rem;font-weight:600}
 .editor input.h3{font-size:1.1rem;font-weight:600}
 .editor input.kod{font-family:ui-monospace,Menlo,Consolas,monospace}
+.naseptavac{flex:1 1 100%;list-style:none;margin:.2rem 0 0;padding:.2rem 0;border:1px solid var(--linka);border-radius:6px;background:var(--pozadi);max-height:16rem;overflow:auto}
+.naseptavac li{padding:.35rem .6rem;cursor:pointer}
+.naseptavac li[aria-selected=true]{background:var(--primar);color:#fff}
+.naseptavac li[aria-selected=true] .cesta-uzlu{color:#e8eefc}
 .editor .ulozit-radek{flex:0 0 auto;padding:.15rem .6rem}
 .editor .popis-pole{font-size:.85rem;color:var(--sedy)}
 .menu{position:absolute;right:0;top:100%;z-index:20;margin:0;padding:.3rem 0;list-style:none;background:#fff;border:1px solid var(--linka);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.18);min-width:18rem;max-height:70vh;overflow:auto}
@@ -751,7 +755,8 @@ vstup.dataset.pole=nazev;vstup.dataset.index=i;
 vstup.addEventListener('keydown',ev=>klavesaEditoru(ev,entry,vstup,i,pole.length));
 vstup.addEventListener('input',ev=>vstupEditoru(ev,entry,vstup));
 vstup.addEventListener('paste',ev=>vlozeniDoEditoru(ev,entry,vstup));
-vstup.addEventListener('focusout',()=>setTimeout(kontrolaOpusteni,0));
+vstup.addEventListener('focusout',()=>{setTimeout(()=>{if(naseptavac&&naseptavac.vstup===vstup&&document.activeElement!==vstup)zavriNaseptavac();kontrolaOpusteni()},0)});
+if(polaEditoru(u)[i][0]==='text'){vstup.setAttribute('role','combobox');vstup.setAttribute('aria-autocomplete','list');vstup.setAttribute('aria-expanded','false')}
 box.append(vstup);
 });
 box.append(el('button',{type:'button',class:'ulozit-radek',
@@ -847,19 +852,89 @@ hlas('Řádek je teď zrcadlem řádku '+(textBezEmoji(c)||'bez textu'));
 poOperaci(entry.drzak.id);return;
 }
 }
-if(pole==='text'&&u.styl!=='kod'&&ev.inputType&&ev.inputType.indexOf('insert')===0){
-const k=vstup.selectionStart;
-if(k>=2&&hodnota.slice(k-2,k)==='[['){
-otevriVyberUzlu({rezim:'wiki',vylouceno:u.id,navrat:()=>{const e=mapaRadku.get(entry.klic);if(e)aktivuj(entry.klic,{kurzor:k})},
-vybrano:cilUzel=>{
-const nazev=textBezEmoji(cilUzel);
-u.text=hodnota.slice(0,k-2)+'[['+cilUzel.id+']]'+hodnota.slice(k);zmena();
-const nk=k-2+cilUzel.id.length+4;
-setTimeout(()=>{aktivuj(entry.klic,{kurzor:nk})},0);
-hlas('Vložen odkaz na '+nazev);
-}});
+if(u.styl!=='kod')aktualizujNaseptavac(vstup,entry);else zavriNaseptavac();
+}
+/* =============================================================
+   NAŠEPTÁVAČ (combobox podle ARIA): #xx / @xx nabídne štítky,
+   [[xx nabídne řádky. Šipky vybírají, Enter/Tab vloží, Escape zavře;
+   na mobilu stačí ťuknout (fokus zůstává v poli).
+   ============================================================= */
+let naseptavac=null;
+function zavriNaseptavac(){
+if(!naseptavac)return;
+const{vstup,seznam}=naseptavac;naseptavac=null;
+seznam.remove();
+vstup.setAttribute('aria-expanded','false');vstup.removeAttribute('aria-activedescendant');vstup.removeAttribute('aria-controls');
+}
+function kontextNaseptavace(vstup){
+const k=vstup.selectionStart,pred=vstup.value.slice(0,k);
+let m=pred.match(/(^|[\s(,;])([#@])([\p{L}\p{N}_][\p{L}\p{N}_\-\/]*)$/u);
+if(m&&m[3].length>=2)return{typ:'stitek',znak:m[2],dotaz:m[3],start:k-m[2].length-m[3].length,konec:k};
+m=pred.match(/\[\[([^\[\]]{2,})$/);
+if(m)return{typ:'wiki',dotaz:m[1],start:k-m[1].length-2,konec:k};
+return null;
+}
+function aktualizujNaseptavac(vstup,entry){
+const kx=kontextNaseptavace(vstup);
+if(!kx){zavriNaseptavac();return}
+let polozky=[];
+const dotaz=norm(kx.dotaz);
+if(kx.typ==='stitek'){
+const vse=new Set();for(const u of mapaUzlu.values())stitkyUzlu(u).forEach(s=>vse.add(s));
+polozky=[...vse].filter(s=>(kx.znak==='@')===(s[0]==='@')).map(s=>({k:s,holy:s.replace(/^@/,'')}))
+.filter(x=>norm(x.holy).startsWith(dotaz)&&norm(x.holy)!==dotaz).sort((a,b)=>porovnejCs(a.holy,b.holy)).slice(0,8)
+.map(x=>({text:zobrazStitek(x.k),vloz:(kx.znak)+x.holy+' '}));
+}else{
+for(const u of mapaUzlu.values()){
+if(u===dok.koren||u.include||u===entry.uzel)continue;
+const pt=prostyText(u);if(pt&&norm(pt).includes(dotaz))polozky.push({text:pt,vloz:'[['+u.id+']]',uzel:u});
+if(polozky.length>=8)break;
 }
 }
+if(!polozky.length){zavriNaseptavac();return}
+const bylo=naseptavac&&naseptavac.vstup===vstup?naseptavac:null;
+const pocetDriv=bylo?bylo.polozky.length:-1;
+if(bylo)bylo.seznam.remove();
+const id='naseptavac-'+Math.random().toString(36).slice(2,7);
+const seznam=el('ul',{class:'naseptavac',role:'listbox',id,'aria-label':kx.typ==='wiki'?'Návrhy řádků':'Návrhy štítků'});
+polozky.forEach((p,i)=>seznam.append(el('li',{role:'option',id:id+'-'+i,'aria-selected':'false',
+onpointerdown:ev=>ev.preventDefault(),onmousedown:ev=>ev.preventDefault(),onclick:()=>{naseptavac.index=i;prijmiNavrh()}},
+p.text,p.uzel&&mapaRodicu.get(p.uzel.id)&&mapaRodicu.get(p.uzel.id)!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(mapaRodicu.get(p.uzel.id))||'prázdný řádek')}):null)));
+vstup.closest('.editor').append(seznam);
+naseptavac={vstup,entry,seznam,polozky,kx,index:-1};
+vstup.setAttribute('aria-expanded','true');vstup.setAttribute('aria-controls',id);vstup.removeAttribute('aria-activedescendant');
+if(pocetDriv!==polozky.length)hlas(polozky.length+' '+plural(polozky.length,'návrh','návrhy','návrhů')+', šipka dolů');
+}
+function oznacNavrh(i){
+const n=naseptavac;if(!n)return;
+const li=[...n.seznam.children];
+n.index=(i+li.length)%li.length;
+li.forEach((x,j)=>x.setAttribute('aria-selected',j===n.index?'true':'false'));
+n.vstup.setAttribute('aria-activedescendant',li[n.index].id);
+li[n.index].scrollIntoView({block:'nearest'});
+}
+function prijmiNavrh(){
+const n=naseptavac;if(!n)return false;
+const p=n.polozky[n.index<0?0:n.index];
+const{vstup,entry,kx}=n;
+zavriNaseptavac();
+const h=vstup.value,nova=h.slice(0,kx.start)+p.vloz+h.slice(kx.konec);
+vstup.value=nova;
+const poz=kx.start+p.vloz.length;
+try{vstup.setSelectionRange(poz,poz)}catch(_){}
+if(!editSnimek){snimek();editSnimek=true}
+entry.uzel[vstup.dataset.pole]=nova;zmena(true);
+hlas('Vloženo: '+p.text);
+return true;
+}
+/* vrací true, když klávesu spotřeboval našeptávač */
+function klavesaNaseptavace(ev){
+if(!naseptavac||naseptavac.vstup!==ev.target)return false;
+if(ev.key==='ArrowDown'){ev.preventDefault();oznacNavrh(naseptavac.index+1);return true}
+if(ev.key==='ArrowUp'){ev.preventDefault();oznacNavrh(naseptavac.index<=0?naseptavac.polozky.length-1:naseptavac.index-1);return true}
+if((ev.key==='Enter'&&naseptavac.index>=0)||(ev.key==='Tab'&&!ev.shiftKey)){ev.preventDefault();prijmiNavrh();return true}
+if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();zavriNaseptavac();hlas('Návrhy zavřeny');return true}
+return false;
 }
 function vlozeniDoEditoru(ev,entry,vstup){
 const text=(ev.clipboardData||window.clipboardData).getData('text');
@@ -917,6 +992,7 @@ return koreny;
 /* ---------- Klávesnice v editoru ---------- */
 function klavesaEditoru(ev,entry,vstup,index,pocet){
 if(ev.isComposing)return;
+if(klavesaNaseptavace(ev))return;
 const k=ev.key,mod=ev.ctrlKey||ev.metaKey;
 const u=entry.uzel;
 const zastav=()=>{ev.preventDefault();ev.stopPropagation()};
@@ -1409,7 +1485,7 @@ const z=[['Enter','nový řádek (rozdělí text u kurzoru); na začátku řádk
 ['šipka nahoru / dolů','předchozí / další řádek'],['Ctrl+Shift+↑ / ↓ nebo Alt+Shift+↑ / ↓','posunout řádek'],['Ctrl+.','sbalit / rozbalit'],
 ['Ctrl+] / Ctrl+[','ponořit se do řádku / vynořit se'],['Shift+F10, klávesa Menu nebo Ctrl+M','menu akcí řádku'],['Alt+W','paleta příkazů (i tlačítko Příkazy…)'],['#šablona','řádek se tímto štítkem je šablona; Akce > Vložit ze šablony zkopíruje jeho podřízené řádky'],['Ctrl+J','přejít na libovolný řádek'],['Alt+Ctrl+M','přesunout řádek jinam (i s podřízenými)'],
 ['Escape nebo tlačítko Uložit','ukončit úpravy a uložit (fokus na tlačítko Akce)'],
-['prázdný řádek','zmizí sám, jakmile ho opustíte'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['[[','vyhledat řádek a vložit na něj wiki odkaz [[ID]]']];
+['prázdný řádek','zmizí sám, jakmile ho opustíte'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['#xx, @xx, [[xx','našeptávač: po dvou písmenech nabídne štítky nebo řádky; šipky vybírají, Enter či Tab vloží, Escape zavře']];
 const zn=[['#štítek, @štítek','štítek (i v hodnotě datového řádku a v poznámce); e-mail ani kotva v adrese se za štítek nepovažují'],['[[ID]]','wiki odkaz na řádek — ukazuje vždy jeho aktuální název (ID zkopírujete v menu Akce)'],['{{ID}}','samotné na řádku udělá zrcadlo řádku, uvnitř textu vloží jeho aktuální text'],['[název](https://…)','odkaz v textu'],['**tučně**, *kurzíva*, `kód`','zvýraznění'],
 ['- mezera, 1. mezera, [] mezera, # mezera, > mezera','na začátku prázdného textového řádku změní styl']];
 const tab=(pole,a,b)=>el('table',{class:'zkratky'},el('thead',null,el('tr',null,el('th',{scope:'col',text:a}),el('th',{scope:'col',text:b}))),el('tbody',null,...pole.map(([x,y])=>el('tr',null,el('th',{scope:'row',text:x}),el('td',{text:y})))));
