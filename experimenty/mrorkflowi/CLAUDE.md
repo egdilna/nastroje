@@ -44,3 +44,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Styly „Zvýrazněné (strong)“ a „Důležité (emphasis)“ jako v outlineru: v HTML <strong>/<em>, v Markdownu **…**/*…*, ve Wordu tučně/kurzíva; bez pomocných textů pro odečítač.
 - Šipky na tlačítkách řádku (#strom keydown): ↑/↓ řádky, → rozbalit/první podřízený, ← sbalit/nadřazený, Home/End; fokus vždy na Akce cílového řádku.
 - Jednopísmenné zkratky na tlačítku řádku: E upravit, M komentáře/odkazy/štítky, N poznámka, I a F4 emotikona, R přesun (F4 i při úpravě); po akci návrat na Akce.
+- Hlavní místo fokusu je text řádku (`.obsah`, tabindex=0 mimo editaci): šipky, Enter (upravit), Shift+Enter, Ctrl+Enter, Ctrl+M/Shift+F10, E/M/N/I/F4/R fungují na textu i na tlačítkách; po akcích, Escape a Uložit se fokus vrací na text řádku.
