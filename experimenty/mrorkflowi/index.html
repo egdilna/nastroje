@@ -65,7 +65,16 @@ a.wiki{color:#5b2b8a}
 .koment-pocet{margin-left:.1rem;font-size:.9rem;color:var(--sedy)}
 .akce{flex:0 0 auto;font-size:.85rem;padding:.1rem .5rem;opacity:.75}
 .radek:hover .akce,.radek.aktivni .akce,.akce:focus,.akce[aria-expanded=true]{opacity:1}
-.poznamka{margin:0 0 .3rem 2.4rem;color:var(--sedy);font-size:.95rem;white-space:pre-wrap}
+.poznamka{margin:0 0 .3rem 2.4rem;color:var(--sedy);font-size:.95rem}
+.poznamka p{margin:.15rem 0}.poznamka ul,.poznamka ol{margin:.15rem 0;padding-left:1.4rem;border:0}
+#strom .poznamka ul{list-style:disc;border:0;padding-left:1.4rem}#strom .poznamka ol{list-style:decimal}
+.md-tabulka{border-collapse:collapse;margin:.3rem 0;color:var(--text)}
+.md-tabulka th,.md-tabulka td{border:1px solid var(--linka);padding:.2rem .5rem;text-align:left;vertical-align:top}
+.md-tabulka th{background:var(--pozadi2)}
+.obsah ins,.poznamka ins,.komentare ins{text-decoration:underline;text-decoration-color:#1e7b34;background:#e6f4ea}
+.obsah del,.poznamka del,.komentare del{text-decoration:line-through;text-decoration-color:#b3261e;background:#fbe9e7}
+.poznamka mark,.komentare mark{background:#fff176;color:inherit}
+.cm-komentar{background:#e8eefc;border-radius:3px;padding:0 .2rem;font-style:italic}
 .editor{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;width:100%}
 .editor input[type=text]{flex:1 1 12rem;min-width:8rem;padding:.2rem .4rem;border:1px solid #8a96a3;border-radius:4px;background:#fff}
 .editor input.h4,.editor input.h5,.editor input.h6{font-weight:600}
@@ -427,10 +436,63 @@ return{shody,primo};
 }
 
 /* ---------- Vykreslení řádků (inline markup) ---------- */
+/* Poznámky (a komentáře) jsou Markdown po blocích: odstavce, odrážkové a číslované
+   seznamy (i vnořené podle odsazení), tabulky s | a blok kódu ```. Uvnitř vykresliInline
+   včetně CriticMarkup. */
+function vykresliBloky(text){
+const radky=String(text||'').replace(/\r/g,'').split('\n');
+let html='',i=0;
+const jeTabulka=j=>/^\s*\|/.test(radky[j]||'')&&/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(radky[j+1]||'');
+const bunky=r=>r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
+const RE_POL=/^(\s*)([-*+•]|\d+[.)])\s+(.*)$/;
+while(i<radky.length){
+const r=radky[i];
+if(!r.trim()){i++;continue}
+if(/^\s*```/.test(r)){let k='';i++;while(i<radky.length&&!/^\s*```/.test(radky[i])){k+=radky[i]+'\n';i++}i++;html+='<pre><code>'+esc(k)+'</code></pre>';continue}
+if(jeTabulka(i)){
+const hlava=bunky(r);i+=2;const telo=[];
+while(i<radky.length&&/^\s*\|/.test(radky[i])){telo.push(bunky(radky[i]));i++}
+html+='<table class="md-tabulka"><thead><tr>'+hlava.map(c=>'<th scope="col">'+vykresliInline(c)+'</th>').join('')+'</tr></thead><tbody>'+
+telo.map(b=>'<tr>'+hlava.map((_,k)=>'<td>'+vykresliInline(b[k]||'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+continue;
+}
+if(RE_POL.test(r)){
+/* seznam s vnořováním podle odsazení */
+const zas=[];let out='';
+const odsaz=s=>s.replace(/\t/g,'    ').length;
+while(i<radky.length&&(RE_POL.test(radky[i])||(radky[i].trim()&&/^\s+/.test(radky[i])&&zas.length))){
+const m=radky[i].match(RE_POL);
+if(!m){out+=' '+vykresliInline(radky[i].trim());i++;continue}
+const o=odsaz(m[1]),typ=/\d/.test(m[2])?'ol':'ul';
+while(zas.length&&zas[zas.length-1].o>o){out+='</li></'+zas.pop().typ+'>'}
+if(!zas.length||zas[zas.length-1].o<o){out+=(zas.length?'':'')+'<'+typ+'>';zas.push({o,typ})}
+else if(zas[zas.length-1].typ!==typ){out+='</li></'+zas.pop().typ+'><'+typ+'>';zas.push({o,typ})}
+else out+='</li>';
+out+='<li>'+vykresliInline(m[3]);
+i++;
+}
+while(zas.length)out+='</li></'+zas.pop().typ+'>';
+html+=out.replace(/<(ul|ol)><\/li>/g,'<$1>');
+continue;
+}
+const odst=[];
+while(i<radky.length&&radky[i].trim()&&!RE_POL.test(radky[i])&&!jeTabulka(i)&&!/^\s*```/.test(radky[i])){odst.push(radky[i]);i++}
+const h=odst.join('\n').match(/^(#{1,6})\s+([\s\S]*)$/);
+html+='<p>'+(h?'<strong>'+vykresliInline(h[2])+'</strong>':odst.map(vykresliInline).join('<br>'))+'</p>';
+}
+return html;
+}
 function vykresliInline(text){
 const kusy=[];
 const misto=html=>{kusy.push(html);return '\u0000'+(kusy.length-1)+'\u0001'};
 let t=String(text||'');
+/* CriticMarkup: {++vloženo++} {--odstraněno--} {~~staré~>nové~~} {==zvýrazněno==} {>>komentář<<} */
+const sr=x=>'<span class="sr-only">'+x+'</span>';
+t=t.replace(/\{~~([\s\S]+?)~>([\s\S]*?)~~\}/g,(m,a,b)=>misto('<del>'+sr('odstraněno: ')+vykresliInline(a)+'</del><ins>'+sr(' vloženo: ')+vykresliInline(b)+'</ins>'));
+t=t.replace(/\{\+\+([\s\S]+?)\+\+\}/g,(m,a)=>misto('<ins>'+sr('vloženo: ')+vykresliInline(a)+sr(' konec vložení')+'</ins>'));
+t=t.replace(/\{--([\s\S]+?)--\}/g,(m,a)=>misto('<del>'+sr('odstraněno: ')+vykresliInline(a)+sr(' konec odstranění')+'</del>'));
+t=t.replace(/\{==([\s\S]+?)==\}/g,(m,a)=>misto('<mark>'+sr('zvýrazněno: ')+vykresliInline(a)+sr(' konec zvýraznění')+'</mark>'));
+t=t.replace(/\{>>([\s\S]+?)<<\}/g,(m,a)=>misto('<span class="cm-komentar" role="note">'+sr('komentář: ')+'<span aria-hidden="true">💬 </span>'+vykresliInline(a)+'</span>'));
 t=t.replace(/`([^`]+)`/g,(m,k)=>misto('<code>'+esc(k)+'</code>'));
 t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\)/g,(m,n,u)=>misto('<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(n)+'</a>'));
 t=t.replace(/\{\{([^}]+?)\}\}/g,(m,n)=>{
@@ -523,7 +585,7 @@ const tlAkce=el('button',{type:'button',class:'akce','data-hloubka':hloubka,'ari
 tlAkce._entry=entry;radek.append(tlAkce);tlacitkaAkci.push(tlAkce);
 entry.radek=radek;
 li.append(radek);
-if(u.poznamka&&!entry.chybi)li.append(el('div',{class:'poznamka',html:vykresliInline(u.poznamka)}));
+if(u.poznamka&&!entry.chybi)li.append(el('div',{class:'poznamka',html:vykresliBloky(u.poznamka)}));
 vykresliObsah(entry);
 if(rozbaleno){const nc=new Set(cesta);nc.add(u.id);li.append(postavSeznam(u,entry,hloubka+1,klic,nc,vysledek,cislo))}
 ul.append(li);
@@ -1197,7 +1259,7 @@ const seznam=u.komentare||[];
 if(seznam.length){
 const ul=el('ul',{class:'komentare','aria-label':'Komentáře'});
 seznam.forEach(k=>ul.append(el('li',null,
-el('div',{html:vykresliInline(k.text).replace(/\n/g,'<br>')}),
+el('div',{html:vykresliBloky(k.text)}),
 el('div',{class:'kdy',text:new Date(k.cas).toLocaleString('cs-CZ')}),
 el('button',{type:'button',onclick:()=>{snimek();u.komentare=u.komentare.filter(x=>x!==k);if(!u.komentare.length)delete u.komentare;zmena();render();kresli(t);hlas('Komentář smazán');t.querySelector('textarea').focus()}},'Smazat komentář'))));
 t.append(ul);
@@ -1742,8 +1804,31 @@ if(v&&v.revize)return beh(text===url?text:text+' ('+url+')',v);
 odkazy.push(url);const id='rIdOdkaz'+odkazy.length;
 return '<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/>'+(v&&v.strike?'<w:strike/>':'')+'</w:rPr><w:t xml:space="preserve">'+xmlEsc(text)+'</w:t></w:r></w:hyperlink>'};
 /* inline zápis → běhy: [název](url), holé adresy, **tučně**, *kurzíva*, `kód`, [[wiki]] jako prostý text */
+/* CriticMarkup ve Wordu: vložení a odstranění = revize, zvýraznění = zvýraznění,
+   komentář = komentář Wordu (ke zvýraznění, za kterým bezprostředně stojí, jinak bodový). */
 const inline=(text,zaklad)=>{
-zaklad=zaklad||{};let x='';text=rozbalOdkazy(text,0,true);
+zaklad=zaklad||{};text=rozbalOdkazy(text,0,true);
+const re=/\{\+\+([\s\S]+?)\+\+\}|\{--([\s\S]+?)--\}|\{~~([\s\S]+?)~>([\s\S]*?)~~\}|\{==([\s\S]+?)==\}(?:\{>>([\s\S]+?)<<\})?|\{>>([\s\S]+?)<<\}/g;
+let m,posl=0,x='';const t=String(text||'');
+const rev=(znacka,obsah)=>{if(zaklad.revize)return obsah;if(znacka==='w:del')obsah=obsah.replace(/<w:t xml:space="preserve">/g,'<w:delText xml:space="preserve">').replace(/<\/w:t>/g,'</w:delText>');
+return '<'+znacka+' w:id="'+(++cisloRevize)+'" w:author="mrorkflowi" w:date="'+casRevize+'">'+obsah+'</'+znacka+'>'};
+const kom=(textKom,obsah)=>{const cid=komentareWord.length;
+komentareWord.push('<w:comment w:id="'+cid+'" w:author="mrorkflowi" w:initials="MR" w:date="'+casRevize+'"><w:p>'+inlineZakl(textKom,{revize:true})+'</w:p></w:comment>');
+return '<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+cid+'"/><w:r><w:commentReference w:id="'+cid+'"/></w:r>'};
+const vnitrni=Object.assign({},zaklad,{revize:true});
+while((m=re.exec(t))){
+x+=inlineZakl(t.slice(posl,m.index),zaklad);
+if(m[1]!==undefined)x+=rev('w:ins',inlineZakl(m[1],vnitrni));
+else if(m[2]!==undefined)x+=rev('w:del',inlineZakl(m[2],vnitrni));
+else if(m[3]!==undefined)x+=rev('w:del',inlineZakl(m[3],vnitrni))+rev('w:ins',inlineZakl(m[4],vnitrni));
+else if(m[5]!==undefined){const h=inlineZakl(m[5],Object.assign({},zaklad,{zvyr:true}));x+=m[6]!==undefined?kom(m[6],h):h}
+else if(m[7]!==undefined)x+=kom(m[7],'');
+posl=re.lastIndex;
+}
+return x+inlineZakl(t.slice(posl),zaklad);
+};
+const inlineZakl=(text,zaklad)=>{
+zaklad=zaklad||{};let x='';
 const re=/\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?])|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|`([^`]+)`|\[\[(.+?)\]\]/g;
 let m,posl=0;const t=String(text||'');
 while((m=re.exec(t))){
@@ -1757,6 +1842,39 @@ else if(m[7])x+=beh(m[7],zaklad);
 posl=re.lastIndex;
 }
 return x+beh(t.slice(posl),zaklad);
+};
+/* Poznámka do Wordu po blocích: tabulka = skutečná tabulka Wordu, seznamy = odstavce
+   s odsazením podle úrovně a značkou, ostatní řádky = odstavce. */
+const poznamkaWord=(text,levy)=>{
+const radky=String(text).replace(/\r/g,'').split('\n');let w='',i=0;
+const jeTab=j=>/^\s*\|/.test(radky[j]||'')&&/^\s*\|?\s*:?-{2,}/.test(radky[j+1]||'');
+const bunky=r=>r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
+const zakl={i:true,barva:'555555'};
+const citace={};
+while(i<radky.length){
+const r=radky[i];
+if(!r.trim()){i++;continue}
+if(jeTab(i)){
+const hlava=bunky(r);i+=2;const telo2=[];while(i<radky.length&&/^\s*\|/.test(radky[i])){telo2.push(bunky(radky[i]));i++}
+const okraj='<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:space="0" w:color="999999"/>').join('')+'</w:tblBorders>';
+const radek=(b,hl)=>'<w:tr>'+(hl?'<w:trPr><w:tblHeader/></w:trPr>':'')+hlava.map((_,k)=>'<w:tc><w:p>'+inline(b[k]||'',hl?{b:true}:{})+'</w:p></w:tc>').join('')+'</w:tr>';
+w+='<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblInd w:w="'+levy+'" w:type="dxa"/>'+okraj+'</w:tblPr><w:tblGrid>'+hlava.map(()=>'<w:gridCol/>').join('')+'</w:tblGrid>'+radek(hlava,true)+telo2.map(b=>radek(b,false)).join('')+'</w:tbl><w:p/>';
+continue;
+}
+const m=r.match(/^(\s*)([-*+•]|\d+[.)])\s+(.*)$/);
+if(m){
+const ur2=Math.floor(m[1].replace(/\t/g,'    ').length/2);
+const klic=ur2;citace[klic]=/\d/.test(m[2])?(citace[klic]||0)+1:0;
+Object.keys(citace).forEach(k=>{if(+k>klic)delete citace[k]});
+const zn=/\d/.test(m[2])?citace[klic]+'.':'•';
+w+='<w:p><w:pPr><w:ind w:left="'+(levy+360*(ur2+1))+'" w:hanging="360"/></w:pPr>'+beh(zn+'\t')+inline(m[3],{})+'</w:p>';
+i++;continue;
+}
+Object.keys(citace).forEach(k=>delete citace[k]);
+w+='<w:p><w:pPr><w:ind w:left="'+levy+'"/></w:pPr>'+inline(r.replace(/^#{1,6}\s+/,''),/^#{1,6}\s/.test(r)?{b:true}:zakl)+'</w:p>';
+i++;
+}
+return w;
 };
 /* seznamy: jedna definice odrážek na každý použitý symbol */
 const symboly=['•'];
@@ -1806,7 +1924,7 @@ obsah='<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+
 }
 telo+='<w:p><w:pPr>'+pPr+'</w:pPr>'+obsah+'</w:p>';
 const odsazPozn='<w:pPr><w:ind w:left="'+(odsazeni(ur)+360)+'"/></w:pPr>';
-if(u.poznamka)u.poznamka.split('\n').forEach(r=>{telo+='<w:p>'+odsazPozn+inline(r,{i:true,barva:'555555'})+'</w:p>'});
+if(u.poznamka)telo+=poznamkaWord(u.poznamka,odsazeni(ur)+360);
 }
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+telo+
 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
