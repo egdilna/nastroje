@@ -67,3 +67,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - `rezimBezEditace`: dialog otevřený mimo editaci (nastaví `otevriDialog`) zakáže `aktivuj` otevírat editaci (kromě `vynutit` a prázdného řádku) až do další klávesy/kliknutí mimo dialog — platí pro všechny dialogy (šablony, přesun, emotikona, štítky…).
 - Prázdný upravovaný řádek se nesmaže, když fokus jde na jeho vlastní tlačítko Akce (`kontrolaOpusteni`); uklidí se, až fokus odejde z řádku (globální `focusin`).
 - Editace řádku stylu data dává fokus do hodnoty; do názvu pole jen když je prázdný (nový řádek).
+- Emotikona zadaná v dialogu emotikon do pole "Jiná emotikona" se přidá i do seznamu `dok.emoji` (Enter v poli = Použít).
