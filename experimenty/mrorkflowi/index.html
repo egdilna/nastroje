@@ -124,6 +124,7 @@ dialog h3{margin:1.2rem 0 .3rem;font-size:1.1rem}
 .mrizka-emoji button{font-size:1.4rem;width:3rem;height:3rem;padding:0}
 .vysledky{list-style:none;padding:0;margin:.5rem 0}
 .vysledky li{padding:.15rem 0}
+.cil-nadpis{font-size:1rem;margin:.6rem 0 .2rem}
 .vysledky .cesta-uzlu{color:var(--sedy);font-size:.85rem}
 .komentare{list-style:none;padding:0}
 .stitek-detail{margin:.3rem 0}.stitek-detail summary{cursor:pointer;font-weight:500}
@@ -2478,7 +2479,10 @@ let kam='konec';
 const zakazany=c=>c===presouvany||c===obsahPresouvaneho||jePotomek(c,presouvany)||(obsahPresouvaneho&&jePotomek(c,obsahPresouvaneho));
 /* nabízí se jen to, co je právě zobrazené: ponoření, filtr, skrytí hotových (stejně jako export) */
 const korenPohledu=pohledKoren();
-const zobrazene=new Set(polozkyExportu().map(x=>x.u.id));
+const poradiZobrazenych=polozkyExportu().map(x=>x.u);
+const zobrazene=new Set(poradiZobrazenych.map(u=>u.id));
+/* výběr cíle: zavře dialog bez návratu (ten by otevřel editaci) */
+const vyber=c=>{dialogNavrat=null;$('dlg').close();proved(c)};
 const proved=c=>{
 let arr,index;
 if(c===korenPohledu&&kam==='za')kam='konec';
@@ -2496,7 +2500,7 @@ if(stav.hoist){const h=mapaUzlu.get(stav.hoist);let x=presouvany,uvnitr=false;wh
 if(!uvnitr){stav.hoist=null;history.replaceState(null,'',location.pathname+location.search)}}
 let x=mapaRodicu.get(presouvany.id);while(x&&x!==dok.koren){delete x.sbaleno;x=mapaRodicu.get(x.id)}
 const nazevCile=c===dok.koren?'nejvyšší úroveň dokumentu':(textBezEmoji(c)||'prázdný řádek');
-poOperaci(presouvany.id);
+navratBezEditace=true;poOperaci(presouvany.id);navratBezEditace=false;
 hlas('Přesunuto '+(kam==='za'?'za řádek ':kam==='zacatek'?'na začátek pod ':'pod ')+nazevCile);
 };
 otevriDialog({nadpis:'Přesunout řádek jinam',navrat:navratK(entry),prvni:'#presun-hledat',telo:t=>{
@@ -2505,22 +2509,32 @@ const fs=el('fieldset',null,el('legend',{text:'Kam umístit vzhledem k vybraném
 [['konec','Na konec jeho podřízených'],['zacatek','Na začátek jeho podřízených'],['za','Za něj (jako sourozenec)']].forEach(([k,n])=>fs.append(el('div',null,el('label',null,el('input',{type:'radio',name:'presun-kam',value:k,checked:k===kam?true:null,onchange:()=>{kam=k}}),' '+n))));
 const vstup=el('input',{type:'search',id:'presun-hledat',autocomplete:'off'});
 const info=el('p',{class:'sr-only','aria-live':'polite'});
-const ul=el('ul',{class:'vysledky','aria-label':'Cílové řádky'});
+const ul=el('div',{class:'cile-presunu',role:'group','aria-label':'Cílové řádky'});
 const kresli=()=>{
-const dotaz=norm(vstup.value).trim();const nalezene=[];
-for(const u of mapaUzlu.values()){
-if(u===dok.koren||u.include||zakazany(u)||!zobrazene.has(u.id))continue;
-const pt=prostyText(u);if(!pt)continue;
-if(!dotaz||norm(pt).includes(dotaz))nalezene.push(u);
-if(nalezene.length>=100)break;
-}
-const polozky=[];
+const dotaz=norm(vstup.value).trim();
+/* cíle v pořadí dokumentu; řádky-nadpisy jsou skutečné nadpisy (o dvě úrovně níž než nadpis dialogu),
+   ostatní řádky jsou odkazy v seznamech pod nimi — odečítač tak může skákat po nadpisech */
+const bloky=[];let ulAkt=null,pocet=0;
+const doSeznamu=li=>{if(!ulAkt){ulAkt=el('ul',{class:'vysledky'});bloky.push(ulAkt)}ulAkt.append(li);pocet++};
+const odkaz=(u,text)=>el('a',{href:u===dok.koren?'#':'#h-'+u.id,onclick:ev=>{ev.preventDefault();vyber(u)}},text);
 const nazevKorene=korenPohledu===dok.koren?'Nejvyšší úroveň dokumentu':'Nejvyšší úroveň ponoření: '+(prostyText(korenPohledu)||'prázdný řádek');
-if(!zakazany(korenPohledu)&&(!dotaz||norm(nazevKorene).includes(dotaz)))polozky.push(el('li',null,el('a',{href:'#',onclick:ev=>{ev.preventDefault();$('dlg').close();proved(korenPohledu)}},nazevKorene)));
-nalezene.forEach(u=>{const r=mapaRodicu.get(u.id);
-polozky.push(el('li',null,el('a',{href:'#h-'+u.id,onclick:ev=>{ev.preventDefault();$('dlg').close();proved(u)}},prostyText(u)),
-r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null))});
-ul.replaceChildren(...polozky);
+if(!zakazany(korenPohledu)&&(!dotaz||norm(nazevKorene).includes(dotaz)))doSeznamu(el('li',null,odkaz(korenPohledu,nazevKorene)));
+for(const u of poradiZobrazenych){
+if(pocet>=300)break;
+if(u.include||zakazany(u))continue;
+const pt=prostyText(u);if(!pt)continue;
+if(dotaz&&!norm(pt).includes(dotaz))continue;
+if(jeNadpis(u)){
+const uroven=+nadpisUlozenyNaZobrazeny(u.styl)[1]+2;
+const h=uroven<=6?el('h'+uroven,{class:'cil-nadpis'}):el('div',{class:'cil-nadpis',role:'heading','aria-level':String(uroven)});
+h.append(odkaz(u,pt));bloky.push(h);ulAkt=null;pocet++;
+}else{
+const r=mapaRodicu.get(u.id);
+doSeznamu(el('li',null,odkaz(u,pt),dotaz&&r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null));
+}
+}
+ul.replaceChildren(...bloky);
+const polozky={length:pocet};
 info.textContent=polozky.length+' '+plural(polozky.length,'možnost','možnosti','možností');
 };
 vstup.addEventListener('input',kresli);
