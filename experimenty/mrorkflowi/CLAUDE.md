@@ -52,3 +52,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Ponoření: je-li ponořený řádek nadpis, je jeho název H1 a nadpisy pod ním od H2 (Nadpis 1 se pak v podnabídce nenabízí); jinak je název odstavec a nadpisy začínají od H1 (`spocitejPosunNadpisu`).
 - Exporty (Markdown, Word) jsou dokument, ne osnova: obyčejné řádky = odstavce bez odsazení, nadpisy = nadpisy, odrážky a číslované body = seznamy (vnořené jen seznam pod seznamem, `seznam` v `polozkyExportu`), úkol mimo seznam = task, citace = Citace/blockquote, komentáře v MD jako {>> <<}. Název dokumentu se do exportu nepíše.
 - Našeptávač funguje i v poli nového komentáře a v poznámce (`pripojNaseptavac`).
+- Ponoření, vynoření, drobečky, skok na řádek a přechod na originál nikdy neotevírají editaci — fokus jde na text řádku (`zamerPrvni`, `zamerRadek`).
