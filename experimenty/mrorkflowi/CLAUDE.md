@@ -42,3 +42,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Akce z menu/palety u řádku, který se neupravoval, vrací fokus na tlačítko Akce (`navratBezEditace` v `aktivuj`); editace se otevře jen u nového prázdného řádku nebo přes Upravit (`{vynutit:true}`). Tlačítko vazeb má třídu `akce vazby` — na skutečné Akce míř `.akce:not(.vazby)`.
 - Soubor je i styl („Soubor“ ve stylech): výběr stylu nahraje soubor k tomuto řádku, text řádku je popis („Popis: název.pdf, velikost, změněno …“); přepnutí na jiný styl odpojí soubor (zůstane v repozitáři).
 - Styly „Zvýrazněné (strong)“ a „Důležité (emphasis)“ jako v outlineru: v HTML <strong>/<em>, v Markdownu **…**/*…*, ve Wordu tučně/kurzíva; bez pomocných textů pro odečítač.
+- Šipky na tlačítkách řádku (#strom keydown): ↑/↓ řádky, → rozbalit/první podřízený, ← sbalit/nadřazený, Home/End; fokus vždy na Akce cílového řádku.
