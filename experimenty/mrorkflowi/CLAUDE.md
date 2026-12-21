@@ -68,3 +68,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Prázdný upravovaný řádek se nesmaže, když fokus jde na jeho vlastní tlačítko Akce (`kontrolaOpusteni`); uklidí se, až fokus odejde z řádku (globální `focusin`).
 - Editace řádku stylu data dává fokus do hodnoty; do názvu pole jen když je prázdný (nový řádek).
 - Emotikona zadaná v dialogu emotikon do pole "Jiná emotikona" se přidá i do seznamu `dok.emoji` (Enter v poli = Použít).
+- Exporty (MD, Word, OPML): wiki odkazy [[ID]] se píšou jako prostý text "emotikona + celý text cílového řádku" (`rozbalOdkazy(t,0)` bez hranatých závorek), stejně v poznámkách a komentářích. Zrcadla se exportují obsahem originálu i s podřízenými; zacyklené a rozbité se vynechají.
