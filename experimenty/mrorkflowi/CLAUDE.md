@@ -76,3 +76,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Horní lišta: "Načíst znovu" (accesskey r, Shift+R na řádku, `nactiZnovu`, neuložené změny jen po potvrzení, fokus zpět na řádek) a "Uložit nyní" (accesskey s, Shift+S na řádku, Ctrl/Cmd+S všude). Ctrl/Cmd+K při úpravě přepne řádek na styl Odkaz (`naOdkaz`, rozdělí Markdown odkaz či holou adresu).
 - Řádek-nadpis: v elementu h1–h6 je jen obsah (emotikona a text); stavy pro odečítač a zaškrtávátko stojí před nadpisem, počty za ním — při skákání po nadpisech se čte jen název.
 - Filtr má i volbu "Zobrazovat podřízené řádky" (`stav.filtrPodrizene`, #f-podrizene): v `spocitejShody` se pod nalezeným řádkem bere celý jeho podstrom; platí i pro exporty a přesun.
+- J předchozí řádek, K další řádek (na textu řádku i tlačítkách, jako šipky).
