@@ -1981,7 +1981,19 @@ try{localStorage.setItem(SK_PRACOVNI,JSON.stringify({cesta:ghCesta,dok}))}catch(
 if(!ghCesta)ulozenaZmena=cisloZmeny;
 obnovStav();
 }
-async function ulozNaGitHub({rucne,prepsat}){
+/* Uložení, o jehož výsledku nevíme (spadla odpověď, ale GitHub soubor zapsal), by příště vypadalo
+   jako konflikt. Proto si pamatujeme posledně odeslané obsahy a při „konfliktu“ či chybě se podíváme,
+   zda v repozitáři není právě některý z nich — pak to konflikt není, jen převezmeme novou sha. */
+let ghOdeslane=[];
+async function ghJeToNaseUlozeni(p){
+try{
+const{text,sha}=await ghNactiSoubor(p);
+const i=ghOdeslane.indexOf(text);
+if(i<0)return null;
+return{sha,text};
+}catch(e){dbg('Ověření uložení: '+e.message,true);return null}
+}
+async function ulozNaGitHub({rucne,prepsat,pokus}){
 clearTimeout(ukladaciCasovac);
 if(!ghCesta){if(rucne){hlas('Není nastaven soubor na GitHubu');dialogSouboru()}return}
 const p=rozeberCestu(ghCesta);
@@ -2004,10 +2016,33 @@ ghSha=sha;ghNacteno=true;ghKonflikt=false;
 }
 const zmenaPriStartu=cisloZmeny;
 zvukUkladam();
-const byty=new TextEncoder().encode(JSON.stringify(dok,null,1));
+const obsah=JSON.stringify(dok,null,1);
+const byty=new TextEncoder().encode(obsah);
 const zprava='mrorkflowi: '+(dok.nazev||p.path.split('/').pop());
-const odp=byty.length>GH_MEZ_VELKEHO?await ghUlozitVelke(p,byty,zprava,ghSha):await ghUlozitMale(p,byty,zprava,ghSha);
-if(odp&&odp.__konflikt){ghKonflikt=true;ghUklada=false;zvukKonflikt();obnovStav();hlas('Konflikt při ukládání');dbg('Konflikt při ukládání',true);return}
+ghOdeslane=ghOdeslane.filter(x=>x!==obsah).concat(obsah).slice(-3);
+let odp;
+try{
+odp=byty.length>GH_MEZ_VELKEHO?await ghUlozitVelke(p,byty,zprava,ghSha):await ghUlozitMale(p,byty,zprava,ghSha);
+}catch(e){
+/* chyba sítě nebo serveru — soubor se přesto mohl zapsat */
+const nase=await ghJeToNaseUlozeni(p);
+if(!nase)throw e;
+dbg('Odpověď na uložení selhala, ale soubor se zapsal ('+e.message+')');
+odp={content:{sha:nase.sha}};if(nase.text!==obsah)odp.starsi=true;
+}
+if(odp&&odp.__konflikt){
+const nase=await ghJeToNaseUlozeni(p);
+if(nase){
+/* „konflikt“ způsobilo naše vlastní dřívější uložení, které se tvářilo jako neúspěšné */
+dbg('Zdánlivý konflikt: v repozitáři je naše dřívější uložení, pokračuji');
+ghSha=nase.sha;ghUklada=false;
+if(nase.text===obsah){ulozenaZmena=zmenaPriStartu;zvukUlozeno();obnovStav();if(rucne)hlas('Uloženo');
+if(ghZnovu||cisloZmeny!==ulozenaZmena){ghZnovu=false;if(autoukladaniZapnute())ukladaciCasovac=setTimeout(()=>ulozNaGitHub({}),800)}
+return}
+return(pokus||0)<3?ulozNaGitHub({rucne,pokus:(pokus||0)+1}):undefined;
+}
+ghKonflikt=true;ghUklada=false;zvukKonflikt();obnovStav();hlas('Konflikt při ukládání');dbg('Konflikt při ukládání',true);return}
+if(odp.starsi){ghSha=odp.content.sha;ghUklada=false;return(pokus||0)<3?ulozNaGitHub({rucne,pokus:(pokus||0)+1}):undefined}
 ghSha=odp.content.sha;ulozenaZmena=zmenaPriStartu;ghUklada=false;
 dbg('Uloženo, sha '+String(ghSha).slice(0,8)+', '+byty.length+' B');
 zvukUlozeno();obnovStav();
