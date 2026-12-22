@@ -133,6 +133,8 @@ dialog h3{margin:1.2rem 0 .3rem;font-size:1.1rem}
 .kanban-tl{flex:0 0 auto;padding:.1rem .35rem;margin-left:.25rem}
 .kanban-tabule>ul{display:flex;gap:.75rem;align-items:flex-start;overflow-x:auto;padding-left:0}
 .kanban-tabule>ul>li{flex:0 0 16rem;border:1px solid #c8d3df;border-radius:6px;padding:.3rem;background:#f7f9fb;list-style:none}
+.obsah-seznam{margin:.2rem 0;padding-left:1.2rem}
+.obsah-prazdny{font-style:italic}
 .odebrat-mini{font-size:.75rem;padding:0 .3rem;margin:0 .25rem;line-height:1.3}
 .cil-nadpis{font-size:1rem;margin:.6rem 0 .2rem}
 .vysledky .cesta-uzlu{color:var(--sedy);font-size:.85rem}
@@ -548,7 +550,29 @@ return{shody,primo};
 /* Poznámky (a komentáře) jsou Markdown po blocích: odstavce, odrážkové a číslované
    seznamy (i vnořené podle odsazení), tabulky s | a blok kódu ```. Uvnitř vykresliInline
    včetně CriticMarkup. */
-function vykresliBloky(text){
+/* {obsah} v poznámce: nadpisy z podřízených řádků jako vnořený seznam odkazů.
+   Řádky, které nejsou nadpisem, jsou průchozí — jejich nadpisy se zařadí o úroveň výš. */
+const RE_OBSAH=/^\s*\{(obsah|toc)\}\s*$/i;
+function nadpisyPod(uzel){
+const projdi=(u,cesta)=>{const out=[];
+for(const d of u.deti||[]){const c=cil(d);if(!c||cesta.has(c.id))continue;
+const nc=new Set(cesta);nc.add(c.id);const pod=projdi(c,nc);
+if(jeNadpis(c))out.push({u:c,deti:pod});else out.push(...pod)}
+return out};
+return uzel?projdi(uzel,new Set([uzel.id])):[];
+}
+function obsahHtml(uzel){
+const pol=nadpisyPod(uzel);
+if(!pol.length)return '<p class="obsah-prazdny">(obsah: pod řádkem nejsou žádné nadpisy)</p>';
+const seznam=xs=>'<ul class="obsah-seznam">'+xs.map(x=>'<li><a class="obsah-odkaz" href="#h-'+esc(x.u.id)+'" data-id="'+esc(x.u.id)+'">'+esc((x.u.emoji?x.u.emoji+' ':'')+textBezEmoji(x.u))+'</a>'+(x.deti.length?seznam(x.deti):'')+'</li>').join('')+'</ul>';
+return '<nav class="obsah-poznamky" aria-label="Obsah">'+seznam(pol)+'</nav>';
+}
+function obsahMd(uzel){
+const radky=[];const projdi=(xs,ur)=>xs.forEach(x=>{radky.push('    '.repeat(ur)+'- '+(x.u.emoji?x.u.emoji+' ':'')+textBezEmoji(x.u));projdi(x.deti,ur+1)});
+projdi(nadpisyPod(uzel),0);return radky.join('\n');
+}
+function poznamkaProExport(u){return String(u.poznamka||'').split('\n').map(r=>RE_OBSAH.test(r)?obsahMd(u):r).join('\n')}
+function vykresliBloky(text,uzel){
 const radky=String(text||'').replace(/\r/g,'').split('\n');
 let html='',i=0;
 const jeTabulka=j=>/^\s*\|/.test(radky[j]||'')&&/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(radky[j+1]||'');
@@ -557,6 +581,7 @@ const RE_POL=/^(\s*)([-*+•]|\d+[.)])\s+(.*)$/;
 while(i<radky.length){
 const r=radky[i];
 if(!r.trim()){i++;continue}
+if(uzel&&RE_OBSAH.test(r)){html+=obsahHtml(uzel);i++;continue}
 if(/^\s*```/.test(r)){let k='';i++;while(i<radky.length&&!/^\s*```/.test(radky[i])){k+=radky[i]+'\n';i++}i++;html+='<pre><code>'+esc(k)+'</code></pre>';continue}
 if(jeTabulka(i)){
 const hlava=bunky(r);i+=2;const telo=[];
@@ -585,7 +610,7 @@ html+=out.replace(/<(ul|ol)><\/li>/g,'<$1>');
 continue;
 }
 const odst=[];
-while(i<radky.length&&radky[i].trim()&&!RE_POL.test(radky[i])&&!jeTabulka(i)&&!/^\s*```/.test(radky[i])){odst.push(radky[i]);i++}
+while(i<radky.length&&radky[i].trim()&&!RE_POL.test(radky[i])&&!jeTabulka(i)&&!(uzel&&RE_OBSAH.test(radky[i]))&&!/^\s*```/.test(radky[i])){odst.push(radky[i]);i++}
 const h=odst.join('\n').match(/^(#{1,6})\s+([\s\S]*)$/);
 html+='<p>'+(h?'<strong>'+vykresliInline(h[2])+'</strong>':odst.map(vykresliInline).join('<br>'))+'</p>';
 }
@@ -708,7 +733,7 @@ const tlAkce=el('button',{type:'button',class:'akce','data-hloubka':hloubka,'ari
 tlAkce._entry=entry;radek.append(tlAkce);tlacitkaAkci.push(tlAkce);
 entry.radek=radek;
 li.append(radek);
-if(u.poznamka&&!entry.chybi&&!drzak.poznamkaSkryta)li.append(el('div',{class:'poznamka',html:vykresliBloky(u.poznamka)}));
+if(u.poznamka&&!entry.chybi&&!drzak.poznamkaSkryta)li.append(el('div',{class:'poznamka',html:vykresliBloky(u.poznamka,u)}));
 vykresliObsah(entry);
 if(rozbaleno){const nc=new Set(cesta);nc.add(u.id);li.append(postavSeznam(u,entry,hloubka+1,klic,nc,vysledek,cislo))}
 ul.append(li);
@@ -2466,7 +2491,7 @@ else if(u.styl==='kod'){radek='```\n'+u.text+'\n```'}
 else radek=t;
 bloky.push({text:radek,seznam:jeSeznam,typ:jeSeznam?(seznam<=1?(u.styl==='cislo'?'ol':'ul'):'vnoreny'):''});
 if(u.poznamka){
-const pz=rozbalOdkazy(u.poznamka,0).split('\n').map(r=>odsazPozn+r).join('\n');
+const pz=rozbalOdkazy(poznamkaProExport(u),0).split('\n').map(r=>odsazPozn+r).join('\n');
 bloky.push({text:pz,seznam:jeSeznam,poznamka:true});
 }
 }
@@ -2680,7 +2705,7 @@ obsah='<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+
 telo+='<w:p>'+(pPr?'<w:pPr>'+pPr+'</w:pPr>':'')+obsah+'</w:p>';
 /* popisek obrázku jako titulek pod ním */
 if(u.styl==='obrazek'&&u.url&&u.text)telo+='<w:p><w:pPr><w:pStyle w:val="Titulek"/></w:pPr>'+inline(u.text,zaklad)+'</w:p>';
-if(u.poznamka)telo+=poznamkaWord(u.poznamka,seznam>0?odsazeni(lv):0);
+if(u.poznamka)telo+=poznamkaWord(poznamkaProExport(u),seznam>0?odsazeni(lv):0);
 }
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>'+telo+
 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
@@ -3259,6 +3284,17 @@ break;
 }
 });
 window.addEventListener('hashchange',hashZmena);
+/* odkaz v obsahu ({obsah} v poznámce) skočí na nadpis, neponořuje */
+function skocNaNadpis(c){
+/* rozbalí předky v současném pohledu a přejde na řádek; když v pohledu není, použije prejdiNaUzel */
+let r=mapaRodicu.get(c.id),zmeneno=false;
+while(r&&r!==dok.koren){if(r.sbaleno){delete r.sbaleno;zmeneno=true}if(r.id===stav.hoist)break;r=mapaRodicu.get(r.id)}
+if(filtrAktivni())zrusitFiltr(true);
+stav.aktivni=null;render();if(zmeneno)zmena();
+const k=najdiKlicDrzaku(c.id);
+if(k){zamerRadek(k);hlas('Řádek '+(prostyText(c)||'prázdný řádek'))}else prejdiNaUzel(c);
+}
+document.addEventListener('click',ev=>{const a=ev.target.closest&&ev.target.closest('a.obsah-odkaz');if(!a)return;ev.preventDefault();const c=mapaUzlu.get(a.dataset.id);if(c)skocNaNadpis(c)});
 window.addEventListener('beforeunload',ev=>{if(ghCesta&&cisloZmeny!==ulozenaZmena){ev.preventDefault();ev.returnValue=''}});
 window.addEventListener('error',ev=>dbg('Chyba skriptu: '+ev.message+' ('+ev.lineno+')',true));
 window.addEventListener('unhandledrejection',ev=>dbg('Nezachycená chyba: '+(ev.reason&&ev.reason.message||ev.reason),true));
