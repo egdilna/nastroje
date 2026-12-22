@@ -87,3 +87,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Uložená hledání: `dok.hledani` = [{nazev, filtr (KLICE_FILTRU), hoist}], tlačítko "Uložit hledání…", výběr #f-ulozena je použije (`pouzitHledani`), "Smazat uložené hledání".
 - Horní lišta i filtr jsou v `<details id="ovladani">` (sbalení si pamatuje localStorage `mrorkflowi-ovladani`).
 - Datum úpravy řádku `u.zmeneno` (ISO): `oznacZmeny` v `zmena()` porovná podpis obsahu (`podpisUzlu`, bez sbalení a přesunu) a změněným/novým řádkům nastaví čas. Filtr Změněno (#f-zmeneno: dnes, včera, 3 dny, týden, měsíc), hledání `zmeneno:` (dnes, vcera, tyden, mesic, číslo dní, nikdy), dialog Poslední změny (tlačítko, Shift+U; posledních 100 po dnech), v dialogu O "Naposledy upraveno".
+- Wiki odkazy v zobrazení mají za názvem cíle i jeho závorky (`zavorkyUzlu`: karty kanbanu, komentáře, úkoly) — stejně jako za názvem řádku; exporty je nepřidávají.
