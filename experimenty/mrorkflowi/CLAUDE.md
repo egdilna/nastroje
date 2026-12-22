@@ -77,3 +77,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Řádek-nadpis: v elementu h1–h6 je jen obsah (emotikona a text); stavy pro odečítač a zaškrtávátko stojí před nadpisem, počty za ním — při skákání po nadpisech se čte jen název.
 - Filtr má i volbu "Zobrazovat podřízené řádky" (`stav.filtrPodrizene`, #f-podrizene): v `spocitejShody` se pod nalezeným řádkem bere celý jeho podstrom; platí i pro exporty a přesun.
 - J předchozí řádek, K další řádek (na textu řádku i tlačítkách, jako šipky).
+- `.obsah` mimo editaci: role=group, aria-roledescription="řádek" a aria-label s celým řádkem (úkol/zaškrtnutý úkol, stavy, text bez aria-hidden) — iOS VoiceOver jinak po přesunu fokusu přečte jen první kousek.
