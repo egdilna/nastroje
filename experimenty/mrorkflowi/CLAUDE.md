@@ -93,3 +93,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Hvězdička (i svislítko) na konci značky (`{obsah*}`, `{tag:nazev*}`) = obsah / výpis štítku z celého dokumentu místo podřízených.
 - Výběr řádku (přesun, zrcadlo, wiki odkaz, skok Ctrl+J) staví jeden společný `sestavSeznamCilu`: pořadí dokumentu, nadpisy jako skutečné h1–h6 ve zobrazené úrovni (Nadpis 1 = H1), ostatní odkazy v seznamech, závorky s počty, bez limitu. Přesun, zrcadlo a wiki nabízejí jen zobrazené řádky (ponoření, filtr), skok celý dokument. Nový výběr řádku vždy přes tuto funkci.
 - Vložit wiki odkaz / zrcadlo / soubor = vždy nový řádek pod aktuálním na stejné úrovni (popsáno i v názvu položek menu), fokus na nový řádek bez editace.
+- `{emoji:⭐}` (s `*` nebo `|` na konci celý dokument) vypíše řádky s touto příznakovou emotikonou (`radkySEmoji`, `vypisOdkazuHtml`).
