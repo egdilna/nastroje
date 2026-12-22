@@ -90,3 +90,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Wiki odkazy v zobrazení mají za názvem cíle i jeho závorky (`zavorkyUzlu`: karty kanbanu, komentáře, úkoly) — stejně jako za názvem řádku; exporty je nepřidávají.
 - `{obsah}` (nebo `{toc}`) na samostatném řádku poznámky vykreslí obsah z nadpisů v podřízených řádcích (`obsahHtml`/`nadpisyPod`, ne-nadpisy jsou průchozí), odkazy `a.obsah-odkaz` do nadpisu rovnou ponoří (`ponoritNaId`). V exportech (`poznamkaProExport`) se nahradí vnořeným seznamem názvů. Skrytím poznámky se skryje i obsah.
 - `{tag:nazev}` na samostatném řádku poznámky vypíše odkazy na všechny řádky v podstromu se štítkem #nazev i @nazev v textu, poznámce nebo komentářích (`radkySeStitkem`, `tagVypisHtml`); odkaz ponoří; v exportu seznam názvů.
+- Svislítko na konci značky (`{obsah|}`, `{tag:nazev|}`) = obsah / výpis štítku z celého dokumentu místo podřízených.
