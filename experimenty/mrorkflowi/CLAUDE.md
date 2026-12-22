@@ -95,3 +95,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Vložit wiki odkaz / zrcadlo / soubor = vždy nový řádek pod aktuálním na stejné úrovni (popsáno i v názvu položek menu), fokus na nový řádek bez editace.
 - `{emoji:⭐}` (s `*` nebo `|` na konci celý dokument) vypíše řádky s touto příznakovou emotikonou (`radkySEmoji`, `vypisOdkazuHtml`).
 - Nápověda (`dialogNapovedy`) má sekce Dynamické výpisy v poznámce a Další funkce — každou novou funkci do ní doplnit.
+- Řádek-nadpis nemá role=group ani aria-label (NVDA by při skoku na nadpis četl celý popisek); v nadpisu je jen název.
