@@ -1861,30 +1861,26 @@ otevriDialog({nadpis:'Komentáře, zpětné odkazy a štítky',navrat:()=>{if(!h
 }
 function otevriVyberUzlu({rezim,vylouceno,vybrano,navrat}){
 let hotovo=false;
+/* zrcadlo a wiki odkaz nabízejí jen zobrazené řádky (ponoření, filtr) s nadpisy v zobrazené úrovni;
+   skok (Ctrl+J) hledá v celém dokumentu */
+const jenPohled=rezim!=='skok';
+const poradi=jenPohled?polozkyExportu().map(x=>x.u):(()=>{const xs=[];vsechnyUzly(u=>{if(!u.include)xs.push(u)});return xs})();
+const uroven=jenPohled?(u=>+nadpisUlozenyNaZobrazeny(u.styl)[1]):null;
 otevriDialog({nadpis:rezim==='wiki'?'Vložit wiki odkaz na řádek':rezim==='skok'?'Přejít na řádek':'Vložit zrcadlo řádku',navrat:()=>{if(!hotovo&&navrat)navrat()},
 telo:t=>{
 const vstup=el('input',{type:'search',id:'vyber-hledat',autocomplete:'off'});
 const info=el('p',{class:'sr-only','aria-live':'polite'});
-const ul=el('ul',{class:'vysledky','aria-label':'Nalezené řádky'});
+const obal=el('div',{class:'cile-presunu',role:'group','aria-label':'Řádky'});
+const odkaz=(u,text)=>el('a',{href:'#h-'+u.id,onclick:ev=>{ev.preventDefault();hotovo=true;dialogNavrat=null;$('dlg').close();vybrano(u)}},text);
 const kresli=()=>{
 const dotaz=norm(vstup.value).trim();
-const nalezene=[];
-for(const u of mapaUzlu.values()){
-if(u===dok.koren||u.include||u.id===vylouceno)continue;
-const pt=prostyText(u);if(!pt)continue;
-if(!dotaz||norm(pt).includes(dotaz))nalezene.push(u);
-if(nalezene.length>=100)break;
-}
-ul.replaceChildren(...nalezene.map(u=>{
-const r=mapaRodicu.get(u.id);
-return el('li',null,el('a',{href:'#h-'+u.id,onclick:ev=>{ev.preventDefault();hotovo=true;$('dlg').close();vybrano(u)}},prostyText(u)),
-r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null);
-}));
-info.textContent=nalezene.length+' '+plural(nalezene.length,'výsledek','výsledky','výsledků');
+const{bloky,pocet}=sestavSeznamCilu({poradi,dotaz,odkaz,vynechat:u=>u.id===vylouceno,uroven});
+obal.replaceChildren(...bloky);
+info.textContent=pocet+' '+plural(pocet,'řádek','řádky','řádků');
 };
 vstup.addEventListener('input',kresli);
-vstup.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();const a=ul.querySelector('a');if(a)a.click()}});
-t.append(el('label',{class:'blok',for:'vyber-hledat',text:'Hledat řádek (Enter vybere první)'}),vstup,info,ul);
+vstup.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();const a=obal.querySelector('a');if(a)a.click()}});
+t.append(el('label',{class:'blok',for:'vyber-hledat',text:'Hledat řádek (Enter vybere první)'}),vstup,info,obal);
 kresli();
 },tlacitka:[{t:'Zrušit'}]});
 }
@@ -3020,6 +3016,27 @@ t.append(el('ul',{class:'sloupce vysledky','aria-label':'Sloupce'},...k.sloupce.
 onclick:ev=>{ev.preventDefault();if(s===k.sloupec)return;hotovo=true;$('dlg').close();presunDoSloupce(entry,s)}},(prostyText(s)||'prázdný sloupec')+' ('+s.deti.length+')'+(s===k.sloupec?' – současný':''))))));
 },tlacitka:[{t:'Zrušit'}]});
 }
+/* Seznam řádků k výběru (přesun, zrcadlo, wiki odkaz, skok): v pořadí dokumentu, řádky-nadpisy jsou
+   skutečné nadpisy ve své (zobrazené) úrovni, ostatní řádky odkazy v seznamech pod nimi. Bez limitu. */
+function sestavSeznamCilu({poradi,dotaz,odkaz,vynechat,uroven,uvodni}){
+const bloky=[];let ulAkt=null,pocet=0;
+const doSeznamu=li=>{if(!ulAkt){ulAkt=el('ul',{class:'vysledky'});bloky.push(ulAkt)}ulAkt.append(li);pocet++};
+if(uvodni)doSeznamu(uvodni);
+for(const u of poradi){
+if(u.include||(vynechat&&vynechat(u)))continue;
+const pt=prostyText(u);if(!pt)continue;
+if(dotaz&&!norm(pt).includes(dotaz))continue;
+if(jeNadpis(u)){
+const ur=Math.max(1,uroven?uroven(u):+u.styl[1]);
+const h=ur<=6?el('h'+ur,{class:'cil-nadpis'}):el('div',{class:'cil-nadpis',role:'heading','aria-level':String(ur)});
+h.append(odkaz(u,pt+zavorkyUzlu(u)));bloky.push(h);ulAkt=null;pocet++;
+}else{
+const r=mapaRodicu.get(u.id);
+doSeznamu(el('li',null,odkaz(u,pt+zavorkyUzlu(u)),dotaz&&r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null));
+}
+}
+return{bloky,pocet};
+}
 function dialogPresunu(entry){
 const presouvany=entry.drzak,obsahPresouvaneho=cil(presouvany);
 let kam='konec';
@@ -3059,27 +3076,10 @@ const info=el('p',{class:'sr-only','aria-live':'polite'});
 const ul=el('div',{class:'cile-presunu',role:'group','aria-label':'Cílové řádky'});
 const kresli=()=>{
 const dotaz=norm(vstup.value).trim();
-/* cíle v pořadí dokumentu; řádky-nadpisy jsou skutečné nadpisy (o dvě úrovně níž než nadpis dialogu),
-   ostatní řádky jsou odkazy v seznamech pod nimi — odečítač tak může skákat po nadpisech */
-const bloky=[];let ulAkt=null,pocet=0;
-const doSeznamu=li=>{if(!ulAkt){ulAkt=el('ul',{class:'vysledky'});bloky.push(ulAkt)}ulAkt.append(li);pocet++};
 const odkaz=(u,text)=>el('a',{href:u===dok.koren?'#':'#h-'+u.id,onclick:ev=>{ev.preventDefault();vyber(u)}},text);
 const nazevKorene=korenPohledu===dok.koren?'Nejvyšší úroveň dokumentu':'Nejvyšší úroveň ponoření: '+(prostyText(korenPohledu)||'prázdný řádek');
-if(!zakazany(korenPohledu)&&(!dotaz||norm(nazevKorene).includes(dotaz)))doSeznamu(el('li',null,odkaz(korenPohledu,nazevKorene)));
-for(const u of poradiZobrazenych){
-if(pocet>=300)break;
-if(u.include||zakazany(u))continue;
-const pt=prostyText(u);if(!pt)continue;
-if(dotaz&&!norm(pt).includes(dotaz))continue;
-if(jeNadpis(u)){
-const uroven=+nadpisUlozenyNaZobrazeny(u.styl)[1]+2;
-const h=uroven<=6?el('h'+uroven,{class:'cil-nadpis'}):el('div',{class:'cil-nadpis',role:'heading','aria-level':String(uroven)});
-h.append(odkaz(u,pt));bloky.push(h);ulAkt=null;pocet++;
-}else{
-const r=mapaRodicu.get(u.id);
-doSeznamu(el('li',null,odkaz(u,pt),dotaz&&r&&r!==dok.koren?el('span',{class:'cesta-uzlu',text:' — v: '+(prostyText(r)||'prázdný řádek')}):null));
-}
-}
+const uvodni=!zakazany(korenPohledu)&&(!dotaz||norm(nazevKorene).includes(dotaz))?el('li',null,odkaz(korenPohledu,nazevKorene)):null;
+const{bloky,pocet}=sestavSeznamCilu({poradi:poradiZobrazenych,dotaz,odkaz,vynechat:zakazany,uroven:u=>+nadpisUlozenyNaZobrazeny(u.styl)[1],uvodni});
 ul.replaceChildren(...bloky);
 const polozky={length:pocet};
 info.textContent=polozky.length+' '+plural(polozky.length,'možnost','možnosti','možností');
