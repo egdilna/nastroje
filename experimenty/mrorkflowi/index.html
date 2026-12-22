@@ -171,10 +171,11 @@ a.wiki{color:#c9a4f0}
 <main>
 <div class="filtr" role="search" aria-label="Filtr řádků">
 <label>Hledat v řádcích<input type="search" id="f-text" autocomplete="off" aria-describedby="f-text-napoveda"></label>
-<p id="f-text-napoveda" class="sr-only">Mezera a zároveň, OR nebo, mínus vylučuje, "fráze" v uvozovkách, #štítek, is:hotovo, is:nehotovo, is:ukol, has:poznamka, has:komentar, styl:h1, A &gt; B hledá B pod A. Podrobně v nápovědě.</p>
+<p id="f-text-napoveda" class="sr-only">Mezera a zároveň, OR nebo, mínus vylučuje, "fráze" v uvozovkách, #štítek, is:hotovo, is:nehotovo, is:ukol, has:poznamka, has:komentar, styl:h1, termin:po, termin:dnes, termin:zitra, termin:tyden, termin:ma, A &gt; B hledá B pod A. Podrobně v nápovědě.</p>
 <label>Štítek<select id="f-stitek"><option value="">Všechny štítky</option></select></label>
 <label>Emotikona<select id="f-emoji"><option value="">Všechny emotikony</option></select></label>
 <label>Styl nebo označení<select id="f-styl"><option value="">Všechny styly</option></select></label>
+<label>Termín<select id="f-termin"><option value="">Všechny termíny</option><option value="podnes">Po termínu a dnes (nehotové)</option><option value="po">Po termínu (nehotové)</option><option value="dnes">Dnes (nehotové)</option><option value="zitra">Zítra (nehotové)</option><option value="tyden">Příštích 7 dní (nehotové)</option><option value="ma">Má termín</option><option value="bez">Bez termínu</option></select></label>
 <label class="zaskrtavaci"><input type="checkbox" id="f-ukoly">Má úkoly</label>
 <label class="zaskrtavaci"><input type="checkbox" id="f-nesplnene">Má nesplněné úkoly</label>
 <label class="zaskrtavaci"><input type="checkbox" id="f-predci" checked>Zobrazovat nadřazené řádky</label>
@@ -400,10 +401,29 @@ hlas(zprava);
 }
 
 /* ---------- Stav pohledu ---------- */
-const stav={hoist:null,aktivni:null,filtrText:'',filtrStitek:'',filtrEmoji:'',filtrStyl:'',filtrUkoly:false,filtrNesplnene:false,filtrPredci:true,filtrPodrizene:false,skrytHotove:false};
+const stav={hoist:null,aktivni:null,filtrText:'',filtrStitek:'',filtrEmoji:'',filtrStyl:'',filtrUkoly:false,filtrNesplnene:false,filtrPredci:true,filtrPodrizene:false,filtrTermin:'',skrytHotove:false};
 let radky=[],mapaRadku=new Map(),editSnimek=false;
 function pohledKoren(){return(stav.hoist&&mapaUzlu.get(stav.hoist))||dok.koren}
-function filtrAktivni(){return!!(stav.filtrText.trim()||stav.filtrStitek||stav.filtrEmoji||stav.filtrStyl||stav.filtrUkoly||stav.filtrNesplnene)}
+function filtrAktivni(){return!!(stav.filtrText.trim()||stav.filtrStitek||stav.filtrEmoji||stav.filtrStyl||stav.filtrUkoly||stav.filtrNesplnene||stav.filtrTermin)}
+/* Termín = datum na konci textu řádku (ISO nebo 3.7.2026). Vrací Date o půlnoci, nebo null. */
+function terminUzlu(u){
+const t=String(u&&u.text||'').trim();
+const m=t.match(/(^|\s)(\d{4})-(\d{1,2})-(\d{1,2})$/)||t.match(/(^|\s)(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/);
+if(!m)return null;
+const iso=m[2].length===4,r=+(iso?m[2]:m[4]),mes=+m[3],den=+(iso?m[4]:m[2]);
+const d=new Date(r,mes-1,den);
+return d.getFullYear()===r&&d.getMonth()===mes-1&&d.getDate()===den?d:null;
+}
+/* Rozdíl termínu od dneška ve dnech (záporný = po termínu), nebo null. */
+function dnyDoTerminu(u){const d=terminUzlu(u);if(!d)return null;const dnes=new Date();dnes.setHours(0,0,0,0);return Math.round((d-dnes)/86400000)}
+/* Podmínka termínu: po, dnes, podnes (po termínu nebo dnes), zitra, tyden (do 7 dní), ma, bez. Kromě ma/bez jen nehotové. */
+function splnujeTermin(u,druh){
+const n=dnyDoTerminu(u);
+if(druh==='ma')return n!==null;
+if(druh==='bez')return n===null;
+if(n===null||u.hotovo)return false;
+return{po:n<0,dnes:n===0,podnes:n<=0,zitra:n===1,tyden:n>=0&&n<=7}[druh]||false;
+}
 function najdiKlicDrzaku(id){const e=radky.find(r=>r.drzak.id===id);return e?e.klic:null}
 function najdiKlicUzlu(id){const e=radky.find(r=>r.uzel.id===id);return e?e.klic:null}
 
@@ -443,8 +463,8 @@ if(tk.fraze!==undefined)podminka={neg:tk.neg,druh:'fraze',h:norm(tk.fraze)};
 else{
 let s=tk.t,neg=false;
 if(s.length>1&&s[0]==='-'){neg=true;s=s.slice(1)}
-const m2=s.match(/^(is|has|styl|je|ma):(.+)$/i);
-if(m2)podminka={neg,druh:{je:'is',ma:'has'}[m2[1].toLowerCase()]||m2[1].toLowerCase(),h:norm(m2[2])};
+const m2=s.match(/^(is|has|styl|je|ma|termin|termín|due):(.+)$/i);
+if(m2)podminka={neg,druh:{je:'is',ma:'has','termín':'termin',due:'termin'}[m2[1].toLowerCase()]||m2[1].toLowerCase(),h:norm(m2[2])};
 else if((s[0]==='#'||s[0]==='@')&&s.length>1)podminka={neg,druh:'stitek',h:klicStitku(s[0],s.slice(1))};
 else podminka={neg,druh:'slovo',h:norm(s)};
 }
@@ -463,6 +483,7 @@ case 'stitek':v=stitkyUzlu(u).includes(p.h);break;
 case 'is':v={hotovo:!!u.hotovo,complete:!!u.hotovo,nehotovo:jeUkol(u)&&!u.hotovo,ukol:jeUkol(u),todo:jeUkol(u),zrcadlo:false,oznaceno:!!u.oznaceni,vlozeno:u.oznaceni==='vlozeno',odstraneno:u.oznaceni==='smazano',zvyrazneno:u.oznaceni==='zvyrazneno',nadpis:jeNadpis(u),soubor:!!u.soubor,odkazovany:zpetneOdkazy(u).length>0,backlinks:zpetneOdkazy(u).length>0}[p.h];break;
 case 'has':v={poznamka:!!u.poznamka,note:!!u.poznamka,komentar:!!(u.komentare||[]).length,emoji:!!u.emoji,odkaz:!!u.url||/\[\[|\]\(|https?:\/\//.test(u.text||''),deti:u.deti.length>0,stitek:stitkyUzlu(u).length>0,soubor:!!u.soubor}[p.h];break;
 case 'styl':v=(u.styl||'text')===p.h;break;
+case 'termin':v=splnujeTermin(u,{'po-terminu':'po',pozde:'po',overdue:'po',today:'dnes',tomorrow:'zitra',week:'tyden',zitra:'zitra',dnes:'dnes'}[p.h]||p.h);break;
 default:v=false;
 }
 return p.neg?!v:!!v;
@@ -482,6 +503,7 @@ function shodujeSe(u){
 if(stav.filtrText.trim()&&!shodaDotazu(u))return false;
 if(stav.filtrStitek&&!stitkyUzlu(u).includes(stav.filtrStitek))return false;
 if(stav.filtrEmoji&&u.emoji!==stav.filtrEmoji)return false;
+if(stav.filtrTermin&&!splnujeTermin(u,stav.filtrTermin))return false;
 if(stav.filtrUkoly||stav.filtrNesplnene){const uk=ukolyPodstromu(u);if(stav.filtrUkoly&&!uk.celkem)return false;if(stav.filtrNesplnene&&!uk.nesplneno)return false}
 if(stav.filtrStyl){const[druh,hod]=stav.filtrStyl.split(':');if(druh==='styl'&&(u.styl||'text')!==hod)return false;if(druh==='oznaceni'&&u.oznaceni!==hod)return false;if(druh==='ukol'&&!jeUkol(u))return false}
 return true;
@@ -740,6 +762,7 @@ else if(st!=='text')predStav.push({odrazka:'odrážka',cislo:'číslovaný bod',
 if(u.oznaceni)predStav.push({vlozeno:'vloženo',smazano:'odstraněno',zvyrazneno:'zvýrazněno'}[u.oznaceni]||u.oznaceni);
 /* další stavy také před obsahem: zaškrtnutí, hotovo, poznámka, zrcadlo, sbalení a počet podřízených */
 if(jeUkol(u)&&!u.hotovo)predStav.push('nezaškrtnuto');
+{const n=u.hotovo?null:dnyDoTerminu(u);if(n!==null&&n<0)predStav.push('po termínu');else if(n===0)predStav.push('termín dnes');else if(n===1)predStav.push('termín zítra')}
 if(u.hotovo&&!jeUkol(u))predStav.push('hotovo');
 if(u.poznamka)predStav.push('má poznámku');
 if(d.include)predStav.push('zrcadlo');
@@ -1443,6 +1466,7 @@ const url=location.origin+location.pathname+location.search+'#h-'+u.id;
 navigator.clipboard.writeText(url).then(()=>hlas('Odkaz zkopírován'),()=>hlas('Kopírování se nepovedlo'));aktivuj(entry.klic)});
 const hotoveUkoly=entry.cyklus?0:u.deti.filter(d=>{const c=cil(d);return jeUkol(c)&&c.hotovo}).length;
 if(!entry.cyklus&&u.deti.length>1)pol('Seřadit podřízené podle abecedy',()=>seraditPodrizene(entry));
+if(!entry.cyklus&&u.deti.length>1&&u.deti.some(d=>terminUzlu(cil(d))))pol('Seřadit podřízené podle termínu',()=>seraditPodleTerminu(entry));
 if(!entry.cyklus&&u.deti.some(d=>jeUkol(cil(d)))){
 if(hotoveUkoly&&u.deti.some((d,i)=>{const c=cil(d);return jeUkol(c)&&c.hotovo&&u.deti.slice(i+1).some(x=>{const cx=cil(x);return!(jeUkol(cx)&&cx.hotovo)})}))
 pol('Přesunout hotové úkoly dolů pod nehotové',()=>hotoveDolu(entry));
@@ -1462,6 +1486,16 @@ if(serazene.every((d,i)=>d===u.deti[i])){navratBezEditace=true;aktivuj(entry.kli
 snimek();u.deti=serazene;
 navratBezEditace=true;poOperaci(entry.drzak.id);navratBezEditace=false;
 hlas('Seřazeno '+u.deti.length+' '+plural(u.deti.length,'podřízený řádek','podřízené řádky','podřízených řádků')+' podle abecedy. Vrátit lze Ctrl+Z.');
+}
+/* Přímé podřízené podle termínu (nejbližší nahoře), řádky bez termínu na konci; stabilní. Zpět: Ctrl+Z. */
+function seraditPodleTerminu(entry){
+const u=entry.uzel;
+const k=d=>{const t=terminUzlu(cil(d));return t?t.getTime():Infinity};
+const serazene=u.deti.map((d,i)=>({d,i,k:k(d)})).sort((a,b)=>(a.k-b.k)||a.i-b.i).map(x=>x.d);
+if(serazene.every((d,i)=>d===u.deti[i])){navratBezEditace=true;aktivuj(entry.klic);hlas('Už je seřazeno podle termínu');return}
+snimek();u.deti=serazene;
+navratBezEditace=true;poOperaci(entry.drzak.id);navratBezEditace=false;
+hlas('Seřazeno podle termínu. Vrátit lze Ctrl+Z.');
 }
 /* Hotové úkoly o úroveň níž přesune na konec; ostatní řádky zachovají pořadí. Zpět: Ctrl+Z. */
 function hotoveDolu(entry){
@@ -1797,6 +1831,7 @@ $('f-text').addEventListener('input',()=>{clearTimeout(filtrCasovac);filtrCasova
 $('f-stitek').addEventListener('change',()=>{stav.filtrStitek=$('f-stitek').value;stav.aktivni=null;render();oznamFiltr()});
 $('f-emoji').addEventListener('change',()=>{stav.filtrEmoji=$('f-emoji').value;stav.aktivni=null;render();oznamFiltr()});
 $('f-styl').addEventListener('change',()=>{stav.filtrStyl=$('f-styl').value;stav.aktivni=null;render();oznamFiltr()});
+$('f-termin').addEventListener('change',()=>{stav.filtrTermin=$('f-termin').value;stav.aktivni=null;render();oznamFiltr()});
 $('f-ukoly').addEventListener('change',()=>{stav.filtrUkoly=$('f-ukoly').checked;stav.aktivni=null;render();oznamFiltr()});
 $('f-nesplnene').addEventListener('change',()=>{stav.filtrNesplnene=$('f-nesplnene').checked;stav.aktivni=null;render();oznamFiltr()});
 $('f-podrizene').addEventListener('change',()=>{stav.filtrPodrizene=$('f-podrizene').checked;stav.aktivni=null;render();hlas(stav.filtrPodrizene?'Podřízené řádky nalezených se zobrazují':'Podřízené řádky nalezených se nezobrazují')});
@@ -1809,7 +1844,7 @@ $('f-zrusit').addEventListener('click',()=>zrusitFiltr());
 function oznamFiltr(){if(filtrAktivni())hlas($('filtr-info').textContent);else hlas('Filtr zrušen')}
 function zrusitFiltr(tise){
 stav.filtrText='';stav.filtrStitek='';stav.filtrEmoji='';stav.filtrStyl='';stav.filtrUkoly=false;stav.filtrNesplnene=false;
-$('f-text').value='';$('f-stitek').value='';$('f-emoji').value='';$('f-styl').value='';$('f-ukoly').checked=false;$('f-nesplnene').checked=false;
+$('f-text').value='';$('f-stitek').value='';$('f-emoji').value='';$('f-styl').value='';$('f-ukoly').checked=false;$('f-nesplnene').checked=false;$('f-termin').value='';stav.filtrTermin='';
 if(!tise){stav.aktivni=null;render();hlas('Filtr zrušen')}
 }
 function nastavFiltrStitku(s){
