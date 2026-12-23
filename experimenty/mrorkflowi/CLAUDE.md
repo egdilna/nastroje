@@ -101,3 +101,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Tlačítko Rychlé přidání je mimo sbalitelnou sekci, vždy viditelné.
 - Zpětné odkazy rozlišují druh: "Odkaz v:" ([[ID]]), "Vložený text v:" ({{ID}} v textu), "Zrcadlo v:" (celý řádek zrcadlem).
 - `markdownRadku`/`rozbalOdkazyMd`: markdownová podoba řádku (odkaz, obrázek, data, zrcadlo = originál); {{ID}} se v kopírování (C) a v exportech MD/Word/OPML rozbalí do této podoby, takže vložený odkaz zůstane odkazem. Zobrazení dál přes rozbalOdkazy/vykresliInline. Klávesa / skočí do hledání.
+- F-klávesy: F1 paleta (všude), F2 upravit, F3 poznámka (i v editoru — ukončí úpravu), F7 / Shift+F7 nový řádek pod / podřízený, F8 smazat, F9 / Shift+F9 podnabídka stylu / označení (`otevriPodnabidku`).
