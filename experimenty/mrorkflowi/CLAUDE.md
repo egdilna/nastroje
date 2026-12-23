@@ -96,7 +96,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - `{emoji:⭐}` (s `*` nebo `|` na konci celý dokument) vypíše řádky s touto příznakovou emotikonou (`radkySEmoji`, `vypisOdkazuHtml`).
 - Nápověda (`dialogNapovedy`) má sekce Dynamické výpisy v poznámce a Další funkce — každou novou funkci do ní doplnit.
 - Řádek-nadpis nemá role=group ani aria-label (NVDA by při skoku na nadpis četl celý popisek); v nadpisu je jen název.
-- Kopírování textu řádku (C, menu) přes `textProKopii`: odkaz `[název](url)`, obrázek `![popis](url)`, data `název: hodnota`, u nich bez emotikony; jinak prostý text.
+- Kopírování textu řádku (C, menu) přes `textProKopii`: odkaz `[název](url)`, obrázek `![popis](url)`, data jen hodnota (s rozbalenými odkazy), u nich bez emotikony; jinak prostý text.
 - Rychlé přidání: `dok.rychlePridani` (id cíle, menu Akce "Nastavit jako cíl rychlého přidání"), Q nebo tlačítko Rychlé přidání otevře okno s textarea (`textNaUzly`), řádky se tiše přidají na konec cíle; pohled, filtr i fokus se nemění.
 - Tlačítko Rychlé přidání je mimo sbalitelnou sekci, vždy viditelné.
 - Zpětné odkazy rozlišují druh: "Odkaz v:" ([[ID]]), "Vložený text v:" ({{ID}} v textu), "Zrcadlo v:" (celý řádek zrcadlem).
