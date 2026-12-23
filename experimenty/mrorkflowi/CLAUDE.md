@@ -99,3 +99,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Kopírování textu řádku (C, menu) přes `textProKopii`: odkaz `[název](url)`, obrázek `![popis](url)`, data `název: hodnota`, u nich bez emotikony; jinak prostý text.
 - Rychlé přidání: `dok.rychlePridani` (id cíle, menu Akce "Nastavit jako cíl rychlého přidání"), Q nebo tlačítko Rychlé přidání otevře okno s textarea (`textNaUzly`), řádky se tiše přidají na konec cíle; pohled, filtr i fokus se nemění.
 - Tlačítko Rychlé přidání je mimo sbalitelnou sekci, vždy viditelné.
+- Zpětné odkazy rozlišují druh: "Odkaz v:" ([[ID]]), "Vložený text v:" ({{ID}} v textu), "Zrcadlo v:" (celý řádek zrcadlem).
