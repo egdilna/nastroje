@@ -96,3 +96,4 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - `{emoji:⭐}` (s `*` nebo `|` na konci celý dokument) vypíše řádky s touto příznakovou emotikonou (`radkySEmoji`, `vypisOdkazuHtml`).
 - Nápověda (`dialogNapovedy`) má sekce Dynamické výpisy v poznámce a Další funkce — každou novou funkci do ní doplnit.
 - Řádek-nadpis nemá role=group ani aria-label (NVDA by při skoku na nadpis četl celý popisek); v nadpisu je jen název.
+- Kopírování textu řádku (C, menu) přes `textProKopii`: odkaz `[název](url)`, obrázek `![popis](url)`, data `název: hodnota`, u nich bez emotikony; jinak prostý text.
