@@ -37,6 +37,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Soubory v řádcích: `u.soubor={cesta,nazev,velikost,zmeneno}`, soubor leží vedle hlavního souboru v repozitáři (`vlozitSoubor`, `novaVerzeSouboru`, `stahnoutSoubor`, `smazatSouborZRepa`), datum a velikost se po načtení dotahují do paměti (`obnovInfoSouboru`). OPML export/import (`exportOpml`, `opmlNaUzly`). CriticMarkup a označení se vykreslují jen jako ins/del/mark a `role="comment"`, bez pomocných textů.
 - Datum na konci textu (za mezerou) se zobrazí jako „termín: 3.7.2026“ (`datumNaKonci`, obě pravidla `zobrazDatumy`).
 - Štítky #slovo i @slovo (klíč "slovo" / "@slovo", `klicStitku`, `zobrazStitek`); jen na začátku nebo za mezerou či ( , ; a mimo adresy, odkazy a `kód` — e-maily ani kotvy v URL se nechytají.
+- Nadpisy H6 kvůli navigaci: "Vlajky a oblíbené" v `#vlajky` a `#nadpis-obsahu` nad stromem (Ponořeno: …, Filtru odpovídá …, jinak Všechno); `#filtr-info` je skrytý, jen nese text pro hlášení.
 - Emotikony v dialogu i ve filtru řazené podle používání (`dok.emojiPouziti`, `zapocitejEmoji` jen při přiřazení, odebrání neodečítá).
 - V ponoření je vedle nadpisu tlačítko Akce ponořeného řádku (`#akce-pohledu`, zástupný záznam `entryPohledu()`, klíč `KLIC_POHLEDU`; akce vůči sourozencům vyřazuje `MENU_MIMO_POHLED`).
 - Řádky s emotikonou 🚩 a pak oblíbené (bez duplicit) jsou vždy nahoře v `#vlajky` jako odkazy, klik ponoří (`aktualizujVlajky` v `render`).
