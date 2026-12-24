@@ -20,7 +20,8 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Štítky malými písmeny, v nabídkách řazené česky. Ladění jen do panelu na stránce.
 - Před nasazením `node --check` nad obsahem `<script>`.
 - Odkazy v textu: `[[ID]]` wiki odkaz, `{{ID}}` vložený text řádku; `{{ID}}` jako celý text řádku se při psaní převede
-  na zrcadlo (`include`). Zobrazuje se vždy aktuální název cíle (`rozbalOdkazy`). `[[text]]` je starší zápis podle textu.
+  na zrcadlo (`include`); `{{ID|}}` udělá zrcadlo jen řádku (`jenRadek: true`, `cil()` vrací zástupce
+  `zastupceJenRadku` s prázdnými `deti`, zápis jde do originálu). Zobrazuje se vždy aktuální název cíle (`rozbalOdkazy`). `[[text]]` je starší zápis podle textu.
 - Exporty (Markdown, Word) berou `polozkyExportu()` — jen to, co je vidět: ponoření, filtr, skrytí hotových.
   Word (.docx) se skládá ručně (OOXML + ZIP bez komprese, `zabalZip`), bez knihoven.
 - Označení řádku `oznaceni`: vlozeno/smazano/zvyrazneno → `ins`/`del`/`mark`, v Markdownu CriticMarkup `{++ ++}`, `{-- --}`, `{== ==}`.
