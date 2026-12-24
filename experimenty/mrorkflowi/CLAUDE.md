@@ -56,7 +56,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Markdownové předpony na začátku řádku (# až ######, - * •, 1. / 1), >, [] [x]) se převedou na styl/zaškrtávátko až při ukončení úprav řádku (`prevedPredponu`: Escape, Uložit, přechod jinam, Enter, akce), kromě stylů kód, odkaz, data, soubor.
 - Klávesy na textu řádku WASD (W/S posun, A předsadit, D odsadit), čárka sbalit, tečka rozbalit, X zaškrtávátko/hotovo; fokus zůstává na textu řádku.
 - Text řádku se edituje v textarea: Enter = nový řádek outlineru, Shift+Enter = zalomení; po ukončení úprav `prevedPredponu` rozloží víceřádkový text do řádků (`textNaUzly`: odsazení = vnoření, předpony = styly, - = odrážka). Poznámka je na N/menu. Text řádku nese pro odečítač sr-only „sbaleno/rozbaleno, N podřízených“.
-- H ponoří do řádku, Shift+H zpět na celý dokument (`vynoritVse`, fokus na naposledy ponořený řádek).
+- H ponoří do řádku, Shift+H vynoří o úroveň (`vynorit`, z první úrovně na celý dokument; celý dokument hned = tlačítko Zobrazit vše, accesskey A).
 - Ponoření: je-li ponořený řádek nadpis, je jeho název H1 a nadpisy pod ním od H2 (Nadpis 1 se pak v podnabídce nenabízí); jinak je název odstavec a nadpisy začínají od H1 (`spocitejPosunNadpisu`).
 - Exporty (Markdown, Word) jsou dokument, ne osnova: obyčejné řádky = odstavce bez odsazení, nadpisy = nadpisy, odrážky a číslované body = seznamy (vnořené jen seznam pod seznamem, `seznam` v `polozkyExportu`), úkol mimo seznam = task, citace = Citace/blockquote, komentáře v MD jako {>> <<}. Název dokumentu se do exportu nepíše.
 - Našeptávač funguje i v poli nového komentáře a v poznámce (`pripojNaseptavac`).
