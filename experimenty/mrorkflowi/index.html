@@ -317,7 +317,19 @@ vse.replace(/\[\[([^\]]+?)\]\]|\{\{([^}]+?)\}\}/g,(m,w,z)=>{const x=(w||z).trim(
 }
 let mapaZpetnych=new Map();
 function zpetneOdkazy(u){return(u&&mapaZpetnych.get(u.id))||[]}
-function cil(drzak){return drzak&&drzak.include?(mapaUzlu.get(drzak.include)||null):drzak}
+/* Zrcadlo jen řádku ({{ID|}}, držák má jenRadek): cil() vrátí zástupce originálu, který čtení i zápis
+   předává originálu, jen jeho podřízené jsou prázdné — strom, filtr, exporty i výpisy je tak nevidí. */
+const ZASTUPCI_JEN_RADKU=new Map();
+function zastupceJenRadku(t){
+let z=ZASTUPCI_JEN_RADKU.get(t);
+if(!z){z=new Proxy(t,{get(o,k){return k==='deti'?[]:k==='__original'?o:o[k]},set(o,k,v){if(k!=='deti')o[k]=v;return true}});ZASTUPCI_JEN_RADKU.set(t,z)}
+return z;
+}
+function cil(drzak){
+if(!drzak||!drzak.include)return drzak;
+const t=mapaUzlu.get(drzak.include)||null;
+return t&&drzak.jenRadek?zastupceJenRadku(t):t;
+}
 function prostyText(u){
 if(!u)return '';
 if(u.include){const t=mapaUzlu.get(u.include);return t&&t!==u?prostyText(t):''}
@@ -325,7 +337,7 @@ return(u.emoji?u.emoji+' ':'')+zobrazDatumy(textBezEmoji(u));
 }
 /* [[ID]] = wiki odkaz, {{ID}} = vložený (zrcadlený) text řádku. Ukazuje se vždy aktuální
    název cíle, takže přejmenování řádku odkazy nerozbije. [[text]] zůstává jako starší zápis. */
-const RE_ODKAZ_ID=/\[\[([^\]]+?)\]\]|\{\{([^}]+?)\}\}/g;
+const RE_ODKAZ_ID=/\[\[([^\]]+?)\]\]|\{\{([^}|]+?)\s*\|?\s*\}\}/g;
 function rozbalOdkazy(t,hloubka,sHranatymi){
 hloubka=hloubka||0;
 return String(t||'').replace(RE_ODKAZ_ID,(m,w,z)=>{
@@ -689,7 +701,7 @@ t=t.replace(/\{==([\s\S]+?)==\}/g,(m,a)=>misto('<mark>'+vykresliInline(a)+'</mar
 t=t.replace(/\{>>([\s\S]+?)<<\}/g,(m,a)=>misto('<span class="cm-komentar" role="comment">'+vykresliInline(a)+'</span>'));
 t=t.replace(/`([^`]+)`/g,(m,k)=>misto('<code>'+esc(k)+'</code>'));
 t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\)/g,(m,n,u)=>misto('<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(n)+'</a>'));
-t=t.replace(/\{\{([^}]+?)\}\}/g,(m,n)=>{
+t=t.replace(/\{\{([^}|]+?)\s*\|?\s*\}\}/g,(m,n)=>{
 const c=mapaUzlu.get(n.trim());
 if(!c||c===dok.koren)return misto('<span class="wiki-chybi">'+esc(m)+'<span class="sr-only"> (řádek nenalezen)</span></span>');
 return misto('<a class="wiki zrcadlo-text" href="#h-'+esc(c.id)+'">'+esc(textBezEmoji(c))+'</a>');
@@ -894,7 +906,7 @@ if(jeUkol(u)&&!u.hotovo)predStav.push('nezaškrtnuto');
 {const n=u.hotovo?null:dnyDoTerminu(u);if(n!==null&&n<0)predStav.push('po termínu');else if(n===0)predStav.push('termín dnes');else if(n===1)predStav.push('termín zítra')}
 if(u.hotovo&&!jeUkol(u))predStav.push('hotovo');
 if(u.poznamka)predStav.push('má poznámku');
-if(d.include)predStav.push('zrcadlo');
+if(d.include)predStav.push(d.jenRadek?'zrcadlo jen řádku':'zrcadlo');
 if(entry.maDeti){const n=u.deti.length;predStav.push((d.sbaleno&&!filtrAktivni()?'sbaleno':'rozbaleno')+', '+n+' '+plural(n,'podřízený','podřízené','podřízených'))}
 var stavySpan=predStav.length?el('span',{class:'sr-only',text:predStav.join(', ')+': '}):null;
 if(stavySpan&&!jeNadpis(u))pred.unshift(stavySpan)}
@@ -1139,12 +1151,12 @@ if(!editSnimek){snimek();editSnimek=true}
 let hodnota=vstup.value;
 u[pole]=hodnota;
 zmena(true);
-const zrc=pole==='text'&&!entry.drzak.include&&!u.deti.length&&hodnota.trim().match(/^\{\{([^}]+)\}\}$/);
+const zrc=pole==='text'&&!entry.drzak.include&&!u.deti.length&&hodnota.trim().match(/^\{\{([^}|]+?)\s*(\|)?\s*\}\}$/);
 if(zrc){
 const c=mapaUzlu.get(zrc[1].trim());
 if(c&&c!==dok.koren&&c!==u&&!jePotomek(u,c)){
-entry.drzak.include=c.id;delete entry.drzak.text;delete entry.drzak.styl;
-hlas('Řádek je teď zrcadlem řádku '+(textBezEmoji(c)||'bez textu'));
+entry.drzak.include=c.id;delete entry.drzak.text;delete entry.drzak.styl;if(zrc[2])entry.drzak.jenRadek=true;
+hlas('Řádek je teď zrcadlem '+(zrc[2]?'jen řádku ':'řádku ')+(textBezEmoji(c)||'bez textu')+(zrc[2]?' (bez podřízených)':''));
 poOperaci(entry.drzak.id);return;
 }
 }
@@ -1984,7 +1996,7 @@ const z=[['Enter','nový řádek (rozdělí text u kurzoru); na začátku řádk
 ['šipky na textu nebo tlačítku řádku','↑/↓ předchozí/další řádek, → rozbalit nebo první podřízený, ← sbalit nebo nadřazený, Home/End první/poslední'],
 ['Escape nebo tlačítko Uložit','ukončit úpravy a uložit (fokus na tlačítko Akce)'],
 ['prázdný řádek','zmizí sám, jakmile ho opustíte'],['Ctrl+Shift+Backspace','smazat řádek'],['Ctrl+Z / Ctrl+Shift+Z','zpět / znovu'],['#xx, @xx, [[xx','našeptávač: po dvou písmenech nabídne štítky nebo řádky; šipky vybírají, Enter či Tab vloží, Escape zavře']];
-const zn=[['#štítek, @štítek','štítek (i v hodnotě datového řádku a v poznámce); e-mail ani kotva v adrese se za štítek nepovažují'],['[[ID]]','wiki odkaz na řádek — ukazuje vždy jeho aktuální název (ID zkopírujete v menu Akce)'],['{{ID}}','samotné na řádku udělá zrcadlo řádku, uvnitř textu vloží jeho aktuální text'],['[název](https://…)','odkaz v textu'],['**tučně**, *kurzíva*, `kód`','zvýraznění'],
+const zn=[['#štítek, @štítek','štítek (i v hodnotě datového řádku a v poznámce); e-mail ani kotva v adrese se za štítek nepovažují'],['[[ID]]','wiki odkaz na řádek — ukazuje vždy jeho aktuální název (ID zkopírujete v menu Akce)'],['{{ID}}','samotné na řádku udělá zrcadlo řádku, uvnitř textu vloží jeho aktuální text'],['{{ID|}}','samotné na řádku udělá zrcadlo jen toho řádku, bez jeho podřízených'],['[název](https://…)','odkaz v textu'],['**tučně**, *kurzíva*, `kód`','zvýraznění'],
 ['- mezera, 1. mezera, [] mezera, # mezera, > mezera','na začátku prázdného textového řádku změní styl']];
 const tab=(pole,a,b)=>el('table',{class:'zkratky'},el('thead',null,el('tr',null,el('th',{scope:'col',text:a}),el('th',{scope:'col',text:b}))),el('tbody',null,...pole.map(([x,y])=>el('tr',null,el('th',{scope:'row',text:x}),el('td',{text:y})))));
 otevriDialog({nadpis:'Nápověda a klávesové zkratky',navrat:()=>$('tl-napoveda').focus(),telo:t=>{
