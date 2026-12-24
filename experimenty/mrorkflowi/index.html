@@ -317,18 +317,28 @@ vse.replace(/\[\[([^\]]+?)\]\]|\{\{([^}]+?)\}\}/g,(m,w,z)=>{const x=(w||z).trim(
 }
 let mapaZpetnych=new Map();
 function zpetneOdkazy(u){return(u&&mapaZpetnych.get(u.id))||[]}
-/* Zrcadlo jen řádku ({{ID|}}, držák má jenRadek): cil() vrátí zástupce originálu, který čtení i zápis
-   předává originálu, jen jeho podřízené jsou prázdné — strom, filtr, exporty i výpisy je tak nevidí. */
-const ZASTUPCI_JEN_RADKU=new Map();
-function zastupceJenRadku(t){
-let z=ZASTUPCI_JEN_RADKU.get(t);
-if(!z){z=new Proxy(t,{get(o,k){return k==='deti'?[]:k==='__original'?o:o[k]},set(o,k,v){if(k!=='deti')o[k]=v;return true}});ZASTUPCI_JEN_RADKU.set(t,z)}
+/* Zrcadlo jen řádku ({{ID|}}, držák má jenRadek): cil() vrátí zástupce originálu. Text, styl a ostatní
+   vlastnosti čte i zapisuje do originálu, ale podřízené jsou vlastní podřízené držáku — pod zrcadlo
+   jen řádku jde normálně vkládat jiné řádky a originál se tím nemění. */
+const ZASTUPCI_JEN_RADKU=new WeakMap();
+function zastupceJenRadku(t,drzak){
+let z=ZASTUPCI_JEN_RADKU.get(drzak);
+if(!z||z.__original!==t){
+if(!Array.isArray(drzak.deti))drzak.deti=[];
+/* podřízené a sbalení patří držáku (vlastní větev zrcadla), vše ostatní originálu */
+const VLASTNI={deti:1,sbaleno:1};
+z=new Proxy(t,{get(o,k){return VLASTNI[k]?drzak[k]:k==='__original'?o:k==='__drzak'?drzak:o[k]},
+set(o,k,v){(VLASTNI[k]?drzak:o)[k]=v;return true},
+deleteProperty(o,k){delete (VLASTNI[k]?drzak:o)[k];return true},
+has(o,k){return VLASTNI[k]?k in drzak:k in o}});
+ZASTUPCI_JEN_RADKU.set(drzak,z);
+}
 return z;
 }
 function cil(drzak){
 if(!drzak||!drzak.include)return drzak;
 const t=mapaUzlu.get(drzak.include)||null;
-return t&&drzak.jenRadek?zastupceJenRadku(t):t;
+return t&&drzak.jenRadek?zastupceJenRadku(t,drzak):t;
 }
 function prostyText(u){
 if(!u)return '';
@@ -1027,7 +1037,7 @@ return polaEditoru(u).every(([p])=>!String(u[p]||'').trim())&&!u.deti.length&&!u
    se převedou na styl a zaškrtávátko; víceřádkový text (Shift+Enter, vložení) se rozloží do samostatných
    řádků — odsazení tabulátory či mezerami určuje vnoření, předpony každého řádku jeho styl. */
 function poleDrzaku(drzak){
-const hledej=u=>{if(u.deti.includes(drzak))return u.deti;for(const d of u.deti){if(d.include)continue;const r=hledej(d);if(r)return r}return null};
+const hledej=u=>{if(u.deti.includes(drzak))return u.deti;for(const d of u.deti){if(d.include&&!d.jenRadek)continue;const r=hledej(d);if(r)return r}return null};
 return hledej(dok.koren);
 }
 function prevedPredponu(e){
@@ -1604,7 +1614,7 @@ pol('Vložit ze šablony…',()=>dialogSablon(entry));
 pol('Vložit soubor jako nový řádek pod tento…',()=>vlozitSoubor(entry));
 pol('Vložit zrcadlo jiného řádku jako nový řádek pod tento…',()=>otevriVyberUzlu({rezim:'zrcadlo',vylouceno:u.id,navrat:()=>aktivuj(entry.klic),vybrano:c=>{snimek();const z=novyUzel({include:c.id});delete z.text;const arr=entry.rodic.deti;arr.splice(arr.indexOf(d)+1,0,z);setTimeout(()=>{navratBezEditace=true;poOperaci(z.id);navratBezEditace=false},0);hlas('Vloženo zrcadlo řádku '+prostyText(c))}}));
 pol('Vložit zrcadlo jen řádku (bez podřízených) jako nový řádek pod tento…',()=>otevriVyberUzlu({rezim:'zrcadlo',vylouceno:u.id,navrat:()=>aktivuj(entry.klic),vybrano:c=>{snimek();const z=novyUzel({include:c.id,jenRadek:true});delete z.text;const arr=entry.rodic.deti;arr.splice(arr.indexOf(d)+1,0,z);setTimeout(()=>{navratBezEditace=true;poOperaci(z.id);navratBezEditace=false},0);hlas('Vloženo zrcadlo jen řádku '+prostyText(c))}}));
-if(d.include)pol(d.jenRadek?'Zrcadlit i podřízené řádky':'Zrcadlit jen řádek bez podřízených',()=>{snimek();if(d.jenRadek)delete d.jenRadek;else d.jenRadek=true;navratBezEditace=true;poOperaci(d.id);navratBezEditace=false;hlas(d.jenRadek?'Zrcadlí se jen řádek bez podřízených':'Zrcadlí se řádek i s podřízenými')});
+if(d.include)pol(d.jenRadek?'Zrcadlit i podřízené řádky':'Zrcadlit jen řádek bez podřízených',()=>{if(d.jenRadek&&d.deti&&d.deti.length){aktivuj(entry.klic);hlas('Pod zrcadlem jsou vlastní podřízené řádky, nejdřív je přesuňte nebo smažte');return}snimek();if(d.jenRadek)delete d.jenRadek;else d.jenRadek=true;navratBezEditace=true;poOperaci(d.id);navratBezEditace=false;hlas(d.jenRadek?'Zrcadlí se jen řádek bez podřízených':'Zrcadlí se řádek i s podřízenými')});
 if(d.include)pol('Přejít na originál zrcadla',()=>prejitNaOriginal(entry));
 sep('Pohled');
 pol('Ponořit se do řádku',()=>ponorit(entry),'H, Ctrl+]');
@@ -3208,7 +3218,7 @@ const proved=c=>{
 let arr,index;
 if(c===korenPohledu&&kam==='za')kam='konec';
 if(c===dok.koren){arr=dok.koren.deti;index=kam==='zacatek'?0:arr.length}
-else if(kam==='za'){const r=mapaRodicu.get(c.id);if(!r){hlas('Nelze');return}arr=r.deti;index=-1}
+else if(kam==='za'){const r=mapaRodicu.get(c.__drzak?c.__drzak.id:c.id);if(!r){hlas('Nelze');return}arr=r.deti;index=-1}
 else{arr=c.deti;index=kam==='zacatek'?0:arr.length}
 snimek();
 const puvodni=entry.rodic.deti;puvodni.splice(puvodni.indexOf(presouvany),1);
