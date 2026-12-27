@@ -2702,25 +2702,27 @@ const vysledek=filtrAktivni()?spocitejShody(koren):null;
 const vystup=[];
 /* seznam = hloubka v seznamu (jen odrážky a číslované body); ostatní řádky jsou 0 — export
    je dokument, ne osnova: hierarchie se projeví jen u vnořených seznamů. */
-const projdi=(rodic,uroven,cesta,rodicCislo,rodicSeznam)=>{
-let citac=0;
+/* skupina = jeden číslovaný seznam (souvislá řada číslovaných sourozenců stejného druhu) — pro Word,
+   kde má každý seznam vlastní číslování; rodicSkupina = skupina číslovaného rodiče (víceúrovňové 1.1.) */
+const projdi=(rodic,uroven,cesta,rodicCislo,rodicSeznam,rodicSkupina)=>{
+let citac=0,skupina=null,druhSkupiny=null;
 for(const d of rodic.deti){
 const u=cil(d);if(!u||cesta.has(u.id))continue;
 if(vysledek&&!vysledek.shody.has(u.id))continue;
 if(stav.skrytHotove&&u.hotovo)continue;
-if(u.styl==='cislo')citac++;else citac=0;
+if(u.styl==='cislo'){citac++;if(citac===1||(u.druh||'1.')!==druhSkupiny){skupina={id:u.id,start:citac};druhSkupiny=u.druh||'1.'}}else{citac=0;skupina=null}
 const cislo=u.styl==='cislo'?formatCislo(citac,u.druh,rodicCislo):'';
 const jeSez=u.styl==='odrazka'||u.styl==='cislo';
 const plochy=vysledek&&!zobrazitPredky();
 const seznam=jeSez?(plochy?1:rodicSeznam+1):0;
-if(!vysledek||zobrazitPredky()||vysledek.primo.has(u.id))vystup.push({u,uroven:plochy?0:uroven,cislo,seznam});
+if(!vysledek||zobrazitPredky()||vysledek.primo.has(u.id))vystup.push({u,uroven:plochy?0:uroven,cislo,seznam,skupina:u.styl==='cislo'?skupina:null,rodicSkupina});
 const nc=new Set(cesta);nc.add(u.id);
-projdi(u,uroven+1,nc,cislo,seznam);
+projdi(u,uroven+1,nc,cislo,seznam,u.styl==='cislo'?skupina:null);
 }
 };
 const sNazvem=sKorenem&&koren!==dok.koren;
 if(sNazvem)vystup.push({u:koren,uroven:0,cislo:'',seznam:0});
-projdi(koren,sNazvem?1:0,new Set([koren.id]),'',0);
+projdi(koren,sNazvem?1:0,new Set([koren.id]),'',0,null);
 return vystup;
 }
 function nazevExportu(){
@@ -2931,7 +2933,27 @@ const symboly=['•'];
 let cisloRevize=100000;const komentareWord=[];const casRevize=new Date().toISOString().replace(/\.\d+Z$/,'Z');
 const odsazeni=ur=>360*(ur+1);
 let telo='';
-for(const{u,cislo,seznam}of polozky){
+/* Číslované seznamy jsou skutečné seznamy Wordu (odečítač ohlásí seznam a úroveň): každý seznam má
+   vlastní číslování, formát podle druhu (1. 1) a) A. i. I.); víceúrovňové 1.1. sdílí číslování
+   s číslovaným rodičem (1.1., 1.2.). Čísla numId se doplní až na konci, za odrážky. */
+const FORMATY_CISEL={'1.':['decimal','.'],'1)':['decimal',')'],'a)':['lowerLetter',')'],'A.':['upperLetter','.'],'i.':['lowerRoman','.'],'I.':['upperRoman','.'],'1.1.':['decimal','.']};
+const cisla=[];/* {urovne:[{fmt,text}], start, lv} */
+const indexSkupiny=new Map();
+const indexCisla=(u,skupina,rodicSkupina,lv)=>{
+if(indexSkupiny.has(skupina))return indexSkupiny.get(skupina);
+const druh=u.druh||'1.';let idx;
+if(druh==='1.1.'&&rodicSkupina&&indexSkupiny.has(rodicSkupina)){
+idx=indexSkupiny.get(rodicSkupina);
+let text='';for(let l=0;l<=lv;l++)text+='%'+(l+1)+'.';
+cisla[idx].urovne[lv]={fmt:'decimal',text};
+}else{
+const[fmt,za]=FORMATY_CISEL[druh]||FORMATY_CISEL['1.'];
+const urovne=[];urovne[lv]={fmt,text:'%'+(lv+1)+za};
+cisla.push({urovne,start:skupina.start,lv});idx=cisla.length-1;
+}
+indexSkupiny.set(skupina,idx);return idx;
+};
+for(const{u,cislo,seznam,skupina,rodicSkupina}of polozky){
 /* dokument, ne osnova: odsazuje se jen uvnitř seznamů */
 const lv=seznam>0?Math.min(seznam-1,8):0;
 /* Vloženo a odstraněno jsou skutečné revize Wordu (sledované změny w:ins / w:del),
@@ -2945,9 +2967,8 @@ if(jeUkol(u))obsah+=beh((u.hotovo?'☑':'☐')+' ');
 if(u.emoji)obsah+=beh(u.emoji+' ',zaklad);
 if(jeNadpis(u)){
 pPr='<w:pStyle w:val="Nadpis'+Math.min(urovenNadpisu(u),6)+'"/>';
-}else if(u.styl==='cislo'){
-pPr='<w:pStyle w:val="Odstavecseznamu"/><w:ind w:left="'+odsazeni(lv)+'" w:hanging="360"/>';
-obsah=beh(cislo+'\t')+obsah;
+}else if(u.styl==='cislo'&&skupina){
+pPr='<w:pStyle w:val="Odstavecseznamu"/><w:numPr><w:ilvl w:val="'+lv+'"/><w:numId w:val="@@CISLO'+indexCisla(u,skupina,rodicSkupina,lv)+'@@"/></w:numPr>';
 }else if(u.styl==='odrazka'){
 const sym=u.druh||'•';
 let i=symboly.indexOf(sym);if(i<0){symboly.push(sym);i=symboly.length-1}
@@ -2984,12 +3005,16 @@ telo+='<w:p>'+(pPr?'<w:pPr>'+pPr+'</w:pPr>':'')+obsah+'</w:p>';
 if(u.styl==='obrazek'&&u.url&&u.text)telo+='<w:p><w:pPr><w:pStyle w:val="Titulek"/></w:pPr>'+inline(tz,zaklad)+'</w:p>';
 if(u.poznamka)telo+=poznamkaWord(poznamkaProExport(u),seznam>0?odsazeni(lv):0);
 }
+telo=telo.replace(/@@CISLO(\d+)@@/g,(m,i)=>String(symboly.length+(+i)+1));
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>'+telo+
 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
 const urovneSymbolu=sym=>{let s='';for(let l=0;l<9;l++)s+='<w:lvl w:ilvl="'+l+'"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="'+xmlEsc(sym==='•'?['•','◦','▪'][l%3]:sym)+'"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="'+odsazeni(l)+'" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol"/></w:rPr></w:lvl>';return s};
+const urovneCisel=c=>{let s='';for(let l=0;l<9;l++){const v=c.urovne[l]||{fmt:'decimal',text:'%'+(l+1)+'.'};const siroke=v.text.length>4;s+='<w:lvl w:ilvl="'+l+'"><w:start w:val="1"/><w:numFmt w:val="'+v.fmt+'"/><w:lvlText w:val="'+v.text+'"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="'+(odsazeni(l)+(siroke?360:0))+'" w:hanging="'+(siroke?720:360)+'"/></w:pPr></w:lvl>'}return s};
 const cislovani='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
 symboly.map((s,i)=>'<w:abstractNum w:abstractNumId="'+i+'"><w:multiLevelType w:val="hybridMultilevel"/>'+urovneSymbolu(s)+'</w:abstractNum>').join('')+
-symboly.map((s,i)=>'<w:num w:numId="'+(i+1)+'"><w:abstractNumId w:val="'+i+'"/></w:num>').join('')+'</w:numbering>';
+cisla.map((c,i)=>'<w:abstractNum w:abstractNumId="'+(symboly.length+i)+'"><w:multiLevelType w:val="multilevel"/>'+urovneCisel(c)+'</w:abstractNum>').join('')+
+symboly.map((s,i)=>'<w:num w:numId="'+(i+1)+'"><w:abstractNumId w:val="'+i+'"/></w:num>').join('')+
+cisla.map((c,i)=>'<w:num w:numId="'+(symboly.length+i+1)+'"><w:abstractNumId w:val="'+(symboly.length+i)+'"/>'+(c.start>1?'<w:lvlOverride w:ilvl="'+c.lv+'"><w:startOverride w:val="'+c.start+'"/></w:lvlOverride>':'')+'</w:num>').join('')+'</w:numbering>';
 const nadpis=(id,jmeno,ur,vel)=>'<w:style w:type="paragraph" w:styleId="'+id+'"><w:name w:val="'+jmeno+'"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="'+ur+'"/></w:pPr><w:rPr><w:b/><w:color w:val="2362A2"/><w:sz w:val="'+vel+'"/></w:rPr></w:style>';
 const styly='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
 '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="22"/><w:lang w:val="cs-CZ"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'+
