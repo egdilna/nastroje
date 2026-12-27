@@ -363,17 +363,24 @@ hloubka=hloubka||0;
 return String(t||'').replace(RE_ODKAZ_ID,(m,w,z)=>{
 const id=(w||z).trim(),c=mapaUzlu.get(id);
 if(!c||c===dok.koren)return w?(sHranatymi?m:w):m;
-const n=hloubka>4?'…':(w&&c.emoji?c.emoji+' ':'')+textBezEmoji(c,hloubka+1);
+const n=hloubka>4?'…':(w&&c.emoji?c.emoji+' ':'')+nazevZobrazeny(c,hloubka+1);
 return w&&sHranatymi?'[['+n+']]':n;
 });
 }
 /* Markdownová podoba obsahu řádku (bez emotikony) — pro kopírování a exporty a pro rozbalení {{ID}}:
    odkaz [název](url), obrázek ![popis](url), data "pole: hodnota", zrcadlo = originál; uvnitř textu
    se {{ID}} rozbalí stejně (vložený odkaz zůstane odkazem) a [[ID]] na název cíle. */
+/* Text řádku tak, jak ho ukazuje strom (data na začátku a termín na konci rozepsané),
+   ještě před rozbalením odkazů. Kód, odkaz a obrázek strom ukazuje beze změny. Používají ho
+   všechny exporty i kopírování, aby vypadaly stejně jako aplikace. */
+function textZobrazeny(u){
+const t=String((u&&u.text)||'');
+return u&&(u.styl==='kod'||u.styl==='odkaz'||u.styl==='obrazek'||u.styl==='soubor')?t:zobrazDatumy(t);
+}
 function markdownRadku(u,hloubka){
 hloubka=hloubka||0;if(!u)return '';
 if(u.include){const t=mapaUzlu.get(u.include);return t&&t!==u&&hloubka<5?markdownRadku(t,hloubka+1):''}
-const tx=rozbalOdkazyMd(String(u.text||''),hloubka).trim();
+const tx=rozbalOdkazyMd(textZobrazeny(u),hloubka).trim();
 if(u.styl==='odkaz'&&u.url)return '['+(tx||u.url)+']('+u.url+')';
 if(u.styl==='obrazek'&&u.url)return '!['+tx+']('+u.url+')';
 if(u.styl==='data')return(u.pole?u.pole+': ':'')+tx;
@@ -386,8 +393,16 @@ return String(t||'').replace(RE_ODKAZ_ID,(m,w,z)=>{
 const id=(w||z).trim(),c=mapaUzlu.get(id);
 if(!c||c===dok.koren)return w?w:m;
 if(hloubka>4)return '…';
-return w?(c.emoji?c.emoji+' ':'')+textBezEmoji(c,hloubka+1):markdownRadku(c,hloubka+1);
+return w?(c.emoji?c.emoji+' ':'')+nazevZobrazeny(c,hloubka+1):markdownRadku(c,hloubka+1);
 });
+}
+/* Název řádku tak, jak ho ukazuje strom (s rozepsanými daty) — pro wiki odkazy, vložený text,
+   výpisy {obsah}/{tag}/{emoji} a exporty. textBezEmoji zůstává surový (hledání, filtry). */
+function nazevZobrazeny(u,hloubka){
+if(!u)return '';
+if(u.include){const t=mapaUzlu.get(u.include);return t&&t!==u&&(hloubka||0)<5?nazevZobrazeny(t,(hloubka||0)+1):''}
+const tz=textZobrazeny(u);
+return tz===String(u.text||'')?textBezEmoji(u,hloubka):textBezEmoji({text:tz,styl:u.styl,pole:u.pole,soubor:u.soubor,url:u.url},hloubka);
 }
 function textBezEmoji(u,hloubka){
 if(!u)return '';
@@ -626,11 +641,11 @@ return uzel?projdi(uzel,new Set([uzel.id])):[];
 function obsahHtml(uzel){
 const pol=nadpisyPod(uzel);
 if(!pol.length)return '<p class="obsah-prazdny">(obsah: '+(uzel===dok.koren?'v dokumentu':'pod řádkem')+' nejsou žádné nadpisy)</p>';
-const seznam=xs=>'<ul class="obsah-seznam">'+xs.map(x=>'<li><a class="obsah-odkaz" href="#h-'+esc(x.u.id)+'" data-id="'+esc(x.u.id)+'">'+esc((x.u.emoji?x.u.emoji+' ':'')+textBezEmoji(x.u)+zavorkyUzlu(x.u))+'</a>'+(x.deti.length?seznam(x.deti):'')+'</li>').join('')+'</ul>';
+const seznam=xs=>'<ul class="obsah-seznam">'+xs.map(x=>'<li><a class="obsah-odkaz" href="#h-'+esc(x.u.id)+'" data-id="'+esc(x.u.id)+'">'+esc((x.u.emoji?x.u.emoji+' ':'')+nazevZobrazeny(x.u)+zavorkyUzlu(x.u))+'</a>'+(x.deti.length?seznam(x.deti):'')+'</li>').join('')+'</ul>';
 return '<nav class="obsah-poznamky" aria-label="Obsah">'+seznam(pol)+'</nav>';
 }
 function obsahMd(uzel){
-const radky=[];const projdi=(xs,ur)=>xs.forEach(x=>{radky.push('    '.repeat(ur)+'- '+(x.u.emoji?x.u.emoji+' ':'')+textBezEmoji(x.u));projdi(x.deti,ur+1)});
+const radky=[];const projdi=(xs,ur)=>xs.forEach(x=>{radky.push('    '.repeat(ur)+'- '+(x.u.emoji?x.u.emoji+' ':'')+nazevZobrazeny(x.u));projdi(x.deti,ur+1)});
 projdi(nadpisyPod(uzel),0);return radky.join('\n');
 }
 /* {tag:nazev} v poznámce: podřízené řádky (celý podstrom) se štítkem #nazev nebo @nazev
@@ -658,14 +673,14 @@ return out;
 }
 function vypisOdkazuHtml(xs,popis,prazdne){
 if(!xs.length)return '<p class="obsah-prazdny">('+esc(prazdne)+')</p>';
-return '<nav class="obsah-poznamky" aria-label="'+esc(popis)+'"><ul class="obsah-seznam">'+xs.map(c=>'<li><a class="obsah-odkaz" href="#h-'+esc(c.id)+'" data-id="'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+textBezEmoji(c)+zavorkyUzlu(c))+'</a></li>').join('')+'</ul></nav>';
+return '<nav class="obsah-poznamky" aria-label="'+esc(popis)+'"><ul class="obsah-seznam">'+xs.map(c=>'<li><a class="obsah-odkaz" href="#h-'+esc(c.id)+'" data-id="'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+nazevZobrazeny(c)+zavorkyUzlu(c))+'</a></li>').join('')+'</ul></nav>';
 }
 function tagVypisHtml(uzel,nazev){
 const xs=radkySeStitkem(uzel,nazev);
 if(!xs.length)return '<p class="obsah-prazdny">('+(uzel===dok.koren?'v dokumentu':'pod řádkem')+' nejsou řádky se štítkem '+esc(nazev)+')</p>';
-return '<nav class="obsah-poznamky" aria-label="Řádky se štítkem '+esc(nazev)+'"><ul class="obsah-seznam">'+xs.map(c=>'<li><a class="obsah-odkaz" href="#h-'+esc(c.id)+'" data-id="'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+textBezEmoji(c)+zavorkyUzlu(c))+'</a></li>').join('')+'</ul></nav>';
+return '<nav class="obsah-poznamky" aria-label="Řádky se štítkem '+esc(nazev)+'"><ul class="obsah-seznam">'+xs.map(c=>'<li><a class="obsah-odkaz" href="#h-'+esc(c.id)+'" data-id="'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+nazevZobrazeny(c)+zavorkyUzlu(c))+'</a></li>').join('')+'</ul></nav>';
 }
-function poznamkaProExport(u){return String(u.poznamka||'').split('\n').map(r=>{const mo=r.match(RE_OBSAH);if(mo)return obsahMd(mo[2]?dok.koren:u);const me=r.match(RE_EMOJI_VYPIS);if(me)return radkySEmoji(me[2]?dok.koren:u,me[1]).map(c=>'- '+c.emoji+' '+textBezEmoji(c)).join('\n');const m=r.match(RE_TAG_VYPIS);if(m)return radkySeStitkem(m[2]?dok.koren:u,m[1]).map(c=>'- '+(c.emoji?c.emoji+' ':'')+textBezEmoji(c)).join('\n');return r}).join('\n')}
+function poznamkaProExport(u){return String(u.poznamka||'').split('\n').map(r=>{const mo=r.match(RE_OBSAH);if(mo)return obsahMd(mo[2]?dok.koren:u);const me=r.match(RE_EMOJI_VYPIS);if(me)return radkySEmoji(me[2]?dok.koren:u,me[1]).map(c=>'- '+c.emoji+' '+nazevZobrazeny(c)).join('\n');const m=r.match(RE_TAG_VYPIS);if(m)return radkySeStitkem(m[2]?dok.koren:u,m[1]).map(c=>'- '+(c.emoji?c.emoji+' ':'')+nazevZobrazeny(c)).join('\n');return r}).join('\n')}
 function vykresliBloky(text,uzel){
 const radky=String(text||'').replace(/\r/g,'').split('\n');
 let html='',i=0;
@@ -728,11 +743,11 @@ t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\)/g,(m,n,u)=>mist
 t=t.replace(/\{\{([^}|]+?)\s*\|?\s*\}\}/g,(m,n)=>{
 const c=mapaUzlu.get(n.trim());
 if(!c||c===dok.koren)return misto('<span class="wiki-chybi">'+esc(m)+'<span class="sr-only"> (řádek nenalezen)</span></span>');
-return misto('<a class="wiki zrcadlo-text" href="#h-'+esc(c.id)+'">'+esc(textBezEmoji(c))+'</a>');
+return misto('<a class="wiki zrcadlo-text" href="#h-'+esc(c.id)+'">'+esc(nazevZobrazeny(c))+'</a>');
 });
 t=t.replace(/\[\[(.+?)\]\]/g,(m,n)=>{
 const c=mapaUzlu.get(n.trim());
-if(c&&c!==dok.koren)return misto('<a class="wiki" href="#h-'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+textBezEmoji(c)+zavorkyUzlu(c))+'</a>');
+if(c&&c!==dok.koren)return misto('<a class="wiki" href="#h-'+esc(c.id)+'">'+esc((c.emoji?c.emoji+' ':'')+nazevZobrazeny(c)+zavorkyUzlu(c))+'</a>');
 const id=mapaTextu.get(norm(n).trim());
 return id?misto('<a class="wiki" href="#h-'+esc(id)+'">'+esc(n+zavorkyUzlu(mapaUzlu.get(id)))+'</a>'):misto('<span class="wiki-chybi" title="Řádek s tímto textem neexistuje">'+esc(n)+'<span class="sr-only"> (odkaz nenalezen)</span></span>');
 });
@@ -867,7 +882,7 @@ return s;
 function textProKopii(u){
 u=cil(u)||u;
 /* data: jen hodnota (odkazy, {{ID}} i [[ID]] rozbalené), bez názvu pole a emotikony */
-if(u.styl==='data')return rozbalOdkazyMd(String(u.text||''),0).trim();
+if(u.styl==='data')return rozbalOdkazyMd(textZobrazeny(u),0).trim();
 const md=markdownRadku(u);
 if((u.styl==='odkaz'||u.styl==='obrazek')&&u.url)return md;
 return(u.emoji?u.emoji+' ':'')+md;
@@ -972,9 +987,9 @@ hlavni=el('span',{class:'hlavni-text'},el('span',{html:vykresliInline(u.text)}),
 /* obrázek s popisem; popis je viditelný text (čte ho odečítač), obrázek sám je proto alt="" */
 hlavni=el('span',{class:'hlavni-text obrazek-radek'},
 u.url?el('img',{src:u.url,alt:'',loading:'lazy',class:'obrazek-nahled'}):null,
-el('span',{class:'obrazek-popis',text:u.text||u.url||'(bez adresy obrázku)'}));
+el('span',{class:'obrazek-popis',text:textBezEmoji(u)||'(bez adresy obrázku)'}));
 }else if(u.styl==='odkaz'){
-hlavni=u.url?el('a',{href:u.url,target:'_blank',rel:'noopener',class:'hlavni-text',text:u.text||u.url}):el('span',{class:'hlavni-text',text:u.text||''});
+hlavni=u.url?el('a',{href:u.url,target:'_blank',rel:'noopener',class:'hlavni-text',text:textBezEmoji(u)||u.url}):el('span',{class:'hlavni-text',text:textBezEmoji(u)});
 }else if(u.styl==='data'){
 hlavni=el('span',{class:'hlavni-text'},el('strong',{text:(u.pole||'')+':'}),' ',el('span',{html:vykresliInline(zobrazDatumy(u.text))}));
 }else if(u.styl==='kod'){
@@ -2720,7 +2735,7 @@ function exportMarkdown(){
 const polozky=polozkyExportu(true);
 const bloky=[];/* {text, seznam:bool} */
 for(const{u,cislo,seznam}of polozky){
-const tx=rozbalOdkazyMd(u.text,0);
+const tx=rozbalOdkazyMd(textZobrazeny(u),0);
 let t;
 switch(u.styl){
 case 'odkaz':t=u.url?'['+(tx||u.url)+']('+u.url+')':tx;break;
@@ -2923,6 +2938,7 @@ const lv=seznam>0?Math.min(seznam-1,8):0;
    zvýrazněno je zvýraznění textu — Word pro něj samostatný typ revize nemá. */
 const revize=u.oznaceni==='vlozeno'||u.oznaceni==='smazano'?u.oznaceni:'';
 const zaklad={strike:!!(u.hotovo&&!jeUkol(u)),revize:!!revize};
+const tz=textZobrazeny(u);
 if(u.oznaceni==='zvyrazneno')zaklad.zvyr=true;
 let pPr='',obsah='';
 if(jeUkol(u))obsah+=beh((u.hotovo?'☑':'☐')+' ');
@@ -2940,14 +2956,14 @@ pPr='<w:pStyle w:val="Odstavecseznamu"/><w:numPr><w:ilvl w:val="'+lv+'"/><w:numI
 pPr='<w:pStyle w:val="Citace"/>';
 }else pPr='';
 switch(u.styl){
-case 'odkaz':obsah+=u.url?odkaz(u.text||u.url,u.url,zaklad):beh(u.text,zaklad);break;
-case 'obrazek':obsah+=u.url?kresbaObrazku(u):beh(u.text,zaklad);break;
-case 'data':obsah+=beh((u.pole||'')+': ',Object.assign({},zaklad,{b:true}))+inline(u.text,zaklad);break;
-case 'kod':obsah+=beh(u.text,Object.assign({},zaklad,{kod:true}));break;
-case 'strong':obsah+=inline(u.text,Object.assign({},zaklad,{b:true}));break;
-case 'em':obsah+=inline(u.text,Object.assign({},zaklad,{i:true}));break;
-case 'citace':obsah+=inline(u.text,Object.assign({},zaklad,{i:true}));break;
-default:obsah+=u.soubor?(u.text?inline(u.text+': ',zaklad):'')+beh(u.soubor.nazev+' ('+formatVelikost(infoSouboru(u).velikost)+')',zaklad):inline(u.text,zaklad);
+case 'odkaz':obsah+=u.url?odkaz(rozbalOdkazyMd(tz,0).trim()||u.url,u.url,zaklad):inline(tz,zaklad);break;
+case 'obrazek':obsah+=u.url?kresbaObrazku(u):inline(tz,zaklad);break;
+case 'data':obsah+=beh((u.pole||'')+': ',Object.assign({},zaklad,{b:true}))+inline(tz,zaklad);break;
+case 'kod':obsah+=beh(tz,Object.assign({},zaklad,{kod:true}));break;
+case 'strong':obsah+=inline(tz,Object.assign({},zaklad,{b:true}));break;
+case 'em':obsah+=inline(tz,Object.assign({},zaklad,{i:true}));break;
+case 'citace':obsah+=inline(tz,Object.assign({},zaklad,{i:true}));break;
+default:obsah+=u.soubor?(tz?inline(tz+': ',zaklad):'')+beh(u.soubor.nazev+' ('+formatVelikost(infoSouboru(u).velikost)+')',zaklad):inline(tz,zaklad);
 }
 if(revize){
 const atr=' w:id="'+(++cisloRevize)+'" w:author="mrorkflowi" w:date="'+casRevize+'"';
@@ -2965,7 +2981,7 @@ obsah='<w:commentRangeStart w:id="'+cid+'"/>'+obsah+'<w:commentRangeEnd w:id="'+
 }
 telo+='<w:p>'+(pPr?'<w:pPr>'+pPr+'</w:pPr>':'')+obsah+'</w:p>';
 /* popisek obrázku jako titulek pod ním */
-if(u.styl==='obrazek'&&u.url&&u.text)telo+='<w:p><w:pPr><w:pStyle w:val="Titulek"/></w:pPr>'+inline(u.text,zaklad)+'</w:p>';
+if(u.styl==='obrazek'&&u.url&&u.text)telo+='<w:p><w:pPr><w:pStyle w:val="Titulek"/></w:pPr>'+inline(tz,zaklad)+'</w:p>';
 if(u.poznamka)telo+=poznamkaWord(poznamkaProExport(u),seznam>0?odsazeni(lv):0);
 }
 const dokument='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>'+telo+
@@ -3148,11 +3164,9 @@ const zas=[];
 polozky.forEach(({u,uroven},i)=>{
 while(zas.length>uroven){zas.pop();out+='  '.repeat(zas.length+1)+'</outline>\n'}
 const pristi=polozky[i+1];const maDeti=pristi&&pristi.uroven>uroven;
-let text=(u.emoji?u.emoji+' ':'')+(u.styl==='data'?(u.pole||'')+': ':'')+rozbalOdkazyMd(u.text,0);
-if(u.styl==='odkaz'&&u.url)text='['+(u.text||u.url)+']('+u.url+')';
-if(u.soubor)text=u.soubor.nazev;
+const text=(u.emoji?u.emoji+' ':'')+markdownRadku(u);
 let atr=' text="'+x(text)+'"';
-if(u.poznamka)atr+=' _note="'+x(u.poznamka)+'"';
+if(u.poznamka)atr+=' _note="'+x(rozbalOdkazyMd(poznamkaProExport(u),0))+'"';
 if(u.hotovo)atr+=' _complete="true"';
 if(jeUkol(u))atr+=' _mrorkflowiUkol="true"';
 if(u.styl&&u.styl!=='text')atr+=' _mrorkflowiStyl="'+x(u.styl)+'"';
