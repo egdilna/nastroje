@@ -37,6 +37,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Soubory v řádcích: `u.soubor={cesta,nazev,velikost,zmeneno}`, soubor leží vedle hlavního souboru v repozitáři (`vlozitSoubor`, `novaVerzeSouboru`, `stahnoutSoubor`, `smazatSouborZRepa`), datum a velikost se po načtení dotahují do paměti (`obnovInfoSouboru`). OPML export/import (`exportOpml`, `opmlNaUzly`). CriticMarkup a označení se vykreslují jen jako ins/del/mark a `role="comment"`, bez pomocných textů.
 - Datum na konci textu (za mezerou) se zobrazí jako „termín: 3.7.2026“ (`datumNaKonci`, obě pravidla `zobrazDatumy`).
 - Štítky #slovo i @slovo (klíč "slovo" / "@slovo", `klicStitku`, `zobrazStitek`); jen na začátku nebo za mezerou či ( , ; a mimo adresy, odkazy a `kód` — e-maily ani kotvy v URL se nechytají.
+- Vložený `{{ID}}` řádku ve stylu odkaz (či obrázek s adresou) je přímo odkaz na jeho adresu, ne na řádek.
 - Výpis `{oblíbené}` / `{oblíbené*}` v poznámce (`RE_OBLIBENE_VYPIS`, `radkyOblibene`); všechny výpisy ({obsah}, {tag:}, {emoji:}, {oblíbené}) snesou i zdvojené závorky.
 - Word: číslované seznamy jsou skutečné seznamy Wordu (numPr, vlastní abstractNum na každý seznam = `skupina` z `polozkyExportu`, formát podle druhu, 1.1. sdílí číslování s rodičem); odrážky jedna definice na symbol.
 - Exporty (MD, Word, OPML) i kopírování berou text jako strom: `textZobrazeny(u)` (rozepsaná data) a pro názvy cílů `nazevZobrazeny(u)` (wiki, {{ID}}, výpisy); `textBezEmoji` zůstává surový pro hledání.
