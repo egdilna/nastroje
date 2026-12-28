@@ -287,7 +287,7 @@ const DS_CONFIG = [
      idPrefix:'oprávnění-k-přístupu-k-údajům/'},
     {key:'role', name:'Role (působnost)',
      jsonUrl:BASE_JSON+'role.json',
-     tableCols:['ovm','agenda','činnost','kód'],
+     tableCols:['zdroj','agenda','činnost','kód'],
      idPrefix:'role/', large:true},
     {key:'spuu', name:'SPUÚ',
      jsonUrl:BASE_JSON+'spuu.json',
@@ -295,19 +295,39 @@ const DS_CONFIG = [
      idPrefix:'soukromoprávní-uživatel-údajů/'},
     {key:'cinnosti', name:'Činnosti',
      jsonUrl:BASE_JSON+'cinnosti.json',
-     tableCols:['kód-agendy','název-agendy','kód','název','popis'],
+     tableCols:['kód-agendy','název-agendy','kód','název','popis','platnost-od','platnost-do'],
      idPrefix:'činnost/', virtual:true},
     {key:'kategorie', name:'Kategorie OVM',
      jsonUrl:BASE_JSON+'kategorie_ovm.json',
      tableCols:['kód','název','ohlašovatel','agendy'],
      idPrefix:'kategorie-ovm/'},
+    {key:'kategorieSpuu', name:'Kategorie SPUÚ',
+     jsonUrl:BASE_JSON+'kategorie_spuu.json',
+     tableCols:['kód','název','ohlašovatel','platnost-od','platnost-do'],
+     idPrefix:'kategorie-spuú/'},
+    // Pomocné sady (pomocna:true): nemají vlastní záložku ani se neindexují,
+    // jen doplňují údaje do detailů a názvy kódů. Jejich výpadek nic neblokuje.
+    {key:'verejneUdaje', name:'Využití veřejných údajů', jsonUrl:BASE_JSON+'vyuziti_verejnych_udaju.json', pomocna:true, optional:true},
+    {key:'kontexty', name:'Kontexty údajů', jsonUrl:BASE_JSON+'kontexty.json', pomocna:true, optional:true},
+    {key:'datoveSady', name:'Datové sady publikující údaje', jsonUrl:BASE_JSON+'datove_sady_publikujici_udaje.json', pomocna:true, optional:true},
+    {key:'ciselniky', name:'Číselníky', pomocna:true, optional:true,
+     soubory:['bezpec_uroven_is','faze','faze_ukonu','gdpr','inf_povinnosti','kateg_financ_parametru',
+        'povinnosti_sberu_adres','pravnich_forem','prislusnost_subjektu','statu','typ_app_prvku','typ_certifikace',
+        'typ_dat_schranek','typ_dodavatele','typ_etapy','typ_obsluznych_kanalu','typ_opravneni','typ_prostredi_is',
+        'typ_pusobnosti','typ_sluzeb_vs','typ_subjektu','typ_udaju','typ_vykonavatelu_ukonu','umisteni','uroven_duvery',
+        'uroven_sdileni_is','uroven_vyuziti_is','vyrozumivani_o_zmenach_udaju','zdileni_ppdf']
+        .map(x=>BASE_JSON+'cis_'+x+'.json')},
 ];
+// Verze zpracování dat v cache. Zvyš ji při každé změně processJsonRecord() nebo sad v DS_CONFIG:
+// uživatelům se pak sady jednou samy stáhnou znovu (ručně nahraná Působnost zůstane a jen se opraví).
+const VERZE_DAT = 2;
 
 // ===== State =====
 const datasets = {}; // key → {config, records:[], loaded:false}
 const globalIndex = new Map(); // id → {dsKey, idx, title}
 const reverseIndex = new Map(); // refId → [{dsKey, idx, title}]
 const bareIndex = new Map(); // bare value (IČO, kód) → full ref ID
+const ciselnik = new Map(); // id položky číselníku (typ-etapy/ROZVOJ) → název
 let activeTab = null;
 const tabStates = {}; // key → {page, sort, search, filters}
 
@@ -414,19 +434,17 @@ function humanize(k){return k.replace(/([A-Z])/g,' $1').replace(/[-_]/g,' ').rep
 function fmtDate(v){try{const d=new Date(v);return isNaN(d)?String(v):d.toLocaleDateString('cs')}catch(e){return String(v)}}
 function shortenUrl(u){try{const x=new URL(u);return x.hostname+x.pathname.substring(0,40)}catch(e){return u.substring(0,60)}}
 
+// Název kódu se bere z číselníků RPP podle celého identifikátoru (fáze-isvs/PROVOZ a
+// kategorie-finančního-parametru/PROVOZ jsou různé věci). Kód mimo číselníky se ukáže tak, jak je.
 function codedLabel(val){
     if(typeof val!=='string')return null;
     const i=val.lastIndexOf('/');
     if(i<1||i>=val.length-1)return null;
     const code=val.substring(i+1);
-    if(!/^[A-Z0-9_]+$/.test(code))return null;
-    const labels={'VLASTNI':'Vlastní','REFERENCNI':'Referenční','NESDILENY':'Nesdílený','SDILENY':'Sdílený',
-        'NEMA_NOTIFIKACI':'Nemá notifikaci','MA_NOTIFIKACI':'Má notifikaci','KLIENT':'Klient','MOCI_UREDNI':'Z moci úřední',
-        'ON_PREMISE':'On-premise','CLOUD':'Cloud','CENTRALNI':'Centrální','DECENTRAL':'Decentrální',
-        'ZO':'Základní oprávnění','RO':'Rozšířené oprávnění','FO':'Fyzická osoba','PO':'Právnická osoba','PFO':'Podnikající FO',
-        'ROZVOJ':'Rozvoj','PROVOZ':'Provoz','VYVOJ':'Vývoj','UKONCEN':'Ukončen'};
-    const cls={'VLASTNI':'b-gray','REFERENCNI':'b-blue','KLIENT':'b-green','MOCI_UREDNI':'b-red','ROZVOJ':'b-green','PROVOZ':'b-blue','UKONCEN':'b-red'};
-    return{label:labels[code]||code.replace(/_/g,' '),badgeClass:cls[code]||'b-gray'};
+    const nazev=ciselnik.get(val);
+    if(!nazev&&!/^[A-Z0-9_]+$/.test(code))return null;
+    const cls={'VLASTNI':'b-gray','REFERENCNI':'b-blue','KLIENT':'b-green','MOC_UREDNI':'b-red','ROZVOJ':'b-green','PROVOZ':'b-blue','UKONCENI':'b-red','ZANIK':'b-red'};
+    return{label:nazev||code.replace(/_/g,' '),badgeClass:cls[code]||'b-gray'};
 }
 
 function valToString(val){
@@ -434,9 +452,18 @@ function valToString(val){
     val=cs(val);if(val==null)return'';
     if(typeof val==='object'){
         if(Array.isArray(val))return val.map(valToString).join(', ');
-        return val.označení||val.název||val.name||val.label||Object.values(val).filter(v=>typeof v==='string').join(', ')||'';
+        return val.označení||cs(val.název)||val.name||val.label||Object.entries(val).filter(([k,v])=>k!=='type'&&typeof cs(v)==='string').map(([,v])=>valToString(v)).join(', ')||'';
     }
+    const nazev=typeof val==='string'&&ciselnik.get(val);
+    if(nazev)return nazev+' ('+val.substring(val.lastIndexOf('/')+1)+')';
     return String(val);
+}
+
+// Krátký identifikátor (kód agendy, činnosti, kategorie) → celý identifikátor. Čistá čísla se
+// nepřevádějí: rok, částka nebo číslo předpisu by se jinak vydávaly za ISVS či OVM se stejným číslem.
+function bareRef(val){
+    if(typeof val!=='string'||/^\d+$/.test(val))return null;
+    return bareIndex.get(val)||null;
 }
 
 function isRefId(val){
@@ -449,9 +476,64 @@ function isRefId(val){
 function resolveRef(id){
     const direct=globalIndex.get(id);
     if(direct)return direct;
-    const resolved=bareIndex.get(id);
+    // Provozovatelé a dodavatelé ISVS jsou osoby z ROS; dohledají se podle IČO mezi OVM a SPUÚ
+    if(id.startsWith('osoba-ros/')){
+        const ico=id.substring(10);
+        return globalIndex.get('orgán-veřejné-moci/'+ico)||globalIndex.get('soukromoprávní-uživatel-údajů/'+ico+'.9999')||null;
+    }
+    const resolved=bareRef(id);
     if(resolved)return globalIndex.get(resolved)||null;
     return null;
+}
+
+// Vloží do prvku odkaz na záznam
+function vlozOdkaz(el,ref,id){
+    const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;a.title=id;
+    a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});
+    el.appendChild(a);
+}
+
+// Společné vykreslení hodnoty (tabulky, seznamy i vnořené objekty): odkaz, název kódu,
+// ustanovení, datum, částka, seznam. Volají ho všechny vykreslovací funkce.
+function vlozHodnotu(el,raw,key){
+    const val=cs(raw);
+    if(val==null||val===''||(Array.isArray(val)&&val.length===0)){
+        const s=document.createElement('span');s.style.color='#767676';s.textContent='—';el.appendChild(s);return;
+    }
+    if(typeof val==='boolean'){el.appendChild(document.createTextNode(val?'Ano':'Ne'));return}
+    if(Array.isArray(val)){
+        if(val.some(v=>v&&typeof cs(v)==='object')){
+            const ul=document.createElement('ul');ul.style.cssText='margin:0;padding-left:18px';
+            val.forEach(v=>{const li=document.createElement('li');vlozHodnotu(li,v,key);ul.appendChild(li)});
+            el.appendChild(ul);
+        }else val.forEach((v,i)=>{if(i>0)el.appendChild(document.createTextNode(', '));vlozHodnotu(el,v,key)});
+        return;
+    }
+    if(typeof val==='object'){
+        let prvni=true;
+        for(const[k,v]of Object.entries(val)){
+            if(v==null||k==='type'||k==='id')continue;
+            el.appendChild(document.createTextNode((prvni?'':'; ')+humanize(k)+': '));
+            vlozHodnotu(el,v,k);prvni=false;
+        }
+        return;
+    }
+    if(typeof val==='string'&&key!=='id'){
+        if(isRefId(val)||bareRef(val)){
+            const ref=resolveRef(val);
+            if(ref){vlozOdkaz(el,ref,val);return}
+        }
+        const coded=codedLabel(val);
+        if(coded&&isRefId(val)){const b=document.createElement('span');b.className='type-badge '+coded.badgeClass;b.textContent=coded.label;el.appendChild(b);return}
+        const url=val.startsWith('/eli/')?'https://www.e-sbirka.cz'+val:/^https?:\/\//.test(val)?val:null;
+        if(url){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';
+            // Datové sady mají stejný začátek adresy, odliší je až konec identifikátoru
+            a.textContent=val.startsWith('/eli/')?val:val.startsWith('https://data.gov.cz/datová-sada?iri=')?'Datová sada v NKOD ('+val.slice(-6)+')':shortenUrl(val);
+            el.appendChild(a);return}
+        if(/^\d{4}-\d{2}-\d{2}/.test(val)){el.appendChild(document.createTextNode(fmtDate(val)));return}
+        if(/^(interní|externí)-/.test(key||'')&&/^\d+(\.\d+)?$/.test(val)){el.appendChild(document.createTextNode(Number(val).toLocaleString('cs')+' Kč'));return}
+    }
+    el.appendChild(document.createTextNode(String(val)));
 }
 
 // ===== JSON Loading =====
@@ -633,6 +715,14 @@ function showManualFallback(cfg, li){
 }
 
 // Extract synthetic references from URI patterns (for Role, Činnost etc.)
+// Poslední část URI role a působnosti říká, komu patří: OVM, SPUÚ, nebo jejich kategorii
+function drzitelZUri(kod){
+    if(/^KO\d+$/.test(kod))return{klic:'kategorie-ovm',id:'kategorie-ovm/'+kod};
+    if(/^KU\d+$/.test(kod))return{klic:'kategorie-spuú',id:'kategorie-spuú/'+kod};
+    if(/\.9999$/.test(kod))return{klic:'spuú',id:'soukromoprávní-uživatel-údajů/'+kod};
+    return{klic:'ovm',id:'orgán-veřejné-moci/'+kod};
+}
+
 function enrichFromUri(rec){
     const id=rec.id;
     if(!id)return;
@@ -641,7 +731,9 @@ function enrichFromUri(rec){
     if(roleMatch){
         if(!rec.agenda) rec.agenda='agenda/'+roleMatch[1];
         if(!rec.činnost) rec.činnost='činnost/'+roleMatch[1]+'/'+roleMatch[2];
-        if(!rec.ovm) rec.ovm='orgán-veřejné-moci/'+roleMatch[3];
+        const drzitel=drzitelZUri(roleMatch[3]);
+        if(!rec[drzitel.klic]) rec[drzitel.klic]=drzitel.id;
+        rec.zdroj=drzitel.id;
         if(!rec.kód) rec.kód=roleMatch[1]+'/'+roleMatch[2];
         return;
     }
@@ -652,8 +744,8 @@ function enrichFromUri(rec){
         if(!rec.kód) rec.kód=cinMatch[2];
         return;
     }
-    // Kategorie OVM: kategorie-ovm/KOxxx
-    const katMatch=id.match(/^kategorie-ovm\/(KO\d+)$/);
+    // Kategorie: kategorie-ovm/KOxxx, kategorie-spuú/KUxxx
+    const katMatch=id.match(/^kategorie-(?:ovm|spuú)\/(K[OU]\d+)$/);
     if(katMatch){
         rec.kód=katMatch[1];
         return;
@@ -669,13 +761,11 @@ function enrichFromUri(rec){
     if(pusMatch){
         rec.agenda='agenda/'+pusMatch[1];
         const entityId=pusMatch[2];
-        if(entityId.startsWith('KO')){
-            rec.kategorie='kategorie-ovm/'+entityId;
-            rec.zdroj='kategorie-ovm/'+entityId;
-        }else{
-            rec.ovm='orgán-veřejné-moci/'+entityId;
-            rec.zdroj='orgán-veřejné-moci/'+entityId;
-        }
+        const drzitel=drzitelZUri(entityId);
+        if(drzitel.klic!=='ovm') delete rec.ovm; // starší cache tu mívá SPUÚ vydávané za OVM
+        rec[drzitel.klic]=drzitel.id;
+        if(drzitel.klic==='kategorie-ovm') rec.kategorie=drzitel.id;
+        rec.zdroj=drzitel.id;
         rec.kód=pusMatch[1]+'/'+entityId;
         return;
     }
@@ -730,13 +820,17 @@ function flattenPusobnostRecord(item){
         if(item.registrace.spuú) rec.spuú=item.registrace.spuú;
         if(item.registrace.datum) rec['datum-registrace']=item.registrace.datum;
     }
-    // činnosti — direct array from JSON!
+    // činnosti — dříve přímo v záznamu, dnes ve výkon-činností po skupinách podle podpůrného IS
     if(item['činnosti']) rec['činnosti']=item['činnosti'];
+    else if(Array.isArray(item['výkon-činností'])) rec['činnosti']=[...new Set(item['výkon-činností'].flatMap(v=>v['činnosti']||[]))];
+    // Skupiny se drží jen tam, kde nesou něco navíc (podpůrný IS), jinak by zdvojily objem dat
+    const maIs=Array.isArray(item['výkon-činností'])&&item['výkon-činností'].some(v=>v['výkon-činnosti-je-podpořen-is']);
     // služby
     if(item['služby']) rec['služby']=item['služby'];
     // Copy remaining scalar props
     for(const[k,v] of Object.entries(item)){
         if(k==='registrace'||k==='id'||k==='type'||k==='činnosti'||k==='služby')continue;
+        if(k==='výkon-činností'&&!maIs)continue;
         if(!(k in rec)) rec[k]=v;
     }
     // Build zdroj field: OVM or kategorie
@@ -763,7 +857,22 @@ function flattenIsvsRecord(item){
             rec['provozovatel-isvs']=provoz['provozovatel-isvs'];
         }
     }
+    // Finanční parametry: vnořené etapy rozepsat do řádků s rokem
+    if(Array.isArray(rec['finanční-parametry'])){
+        rec['finanční-parametry']=rec['finanční-parametry'].flatMap(p=>Array.isArray(p['finanční-etapy'])
+            ?p['finanční-etapy'].map(e=>({rok:p.rok,'název-finanční-etapy':e['název-finanční-etapy'],kategorie:e.kategorie,'interní-náklady':e['interní-náklady'],'externí-výdaje':e['externí-výdaje']}))
+            :[p]);
+    }
     enrichFromUri(rec);
+    return rec;
+}
+
+// SPUÚ: kategorie i jako prostý seznam odkazů, aby se propojily s detailem kategorie
+function upravSpuuRecord(item){
+    const rec={...item};
+    delete rec.type;
+    const kat=(item['seznam-kategorií']||[]).map(x=>x.kategorie).filter(Boolean);
+    if(kat.length>0) rec['kategorie-spuú']=kat;
     return rec;
 }
 
@@ -774,11 +883,36 @@ function processJsonRecord(item, cfg){
     if(cfg.key==='ovm') return jsonItemToRecord(item);
     if(cfg.key==='pusobnost') { const rec=flattenPusobnostRecord(item); enrichFromUri(rec); return rec; }
     if(cfg.key==='isvs') return flattenIsvsRecord(item);
+    if(cfg.key==='spuu') return upravSpuuRecord(item);
     // Generic: keep as-is but run enrichFromUri
     const rec={...item};
     if(rec.type) delete rec.type; // Remove JSON-LD type field
     enrichFromUri(rec);
     return rec;
+}
+
+// Číselníky: desítky malých souborů, z každého jen id a název položky
+async function nactiCiselniky(cfg){
+    const vys=await Promise.allSettled(cfg.soubory.map(async u=>{const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}));
+    const pol=[];
+    for(const v of vys){
+        if(v.status!=='fulfilled')continue;
+        for(const p of v.value.položky||[]){
+            const nazev=(cs(p.název)||cs(p.popis)||'').trim();
+            if(p.id&&nazev)pol.push({id:p.id,název:nazev.charAt(0).toUpperCase()+nazev.slice(1)});
+        }
+    }
+    if(pol.length===0)throw new Error('Číselníky se nepodařilo stáhnout');
+    return pol;
+}
+
+// Sada z cache prohlížeče, opravená podle aktuálního zpracování
+async function sadaZCache(cfg){
+    const c=await getCachedDataset(cfg.key);
+    if(!c||!c.records||c.records.length===0)return false;
+    datasets[cfg.key].records=cfg.key==='pusobnost'?c.records.map(r=>processJsonRecord(r,cfg)):c.records;
+    datasets[cfg.key].loaded=true;
+    return c;
 }
 
 // Load a single dataset from JSON
@@ -787,7 +921,7 @@ async function loadJsonDataset(cfg, li){
     li.icon.textContent='⏳';li.icon.className='load-icon load-wait';
     
     try{
-        const data=await fetchJsonWithProgress(cfg.jsonUrl, (mb,pct)=>{
+        const data=cfg.soubory?await nactiCiselniky(cfg):await fetchJsonWithProgress(cfg.jsonUrl, (mb,pct)=>{
             li.text.textContent=cfg.name+' — staženo '+mb+' MB'+(pct!=='?'?' ('+pct+'%)':'');
         });
         
@@ -834,7 +968,7 @@ async function loadAll(forceReload){
     if(!forceReload){
         // Try loading from IndexedDB cache
         const meta=await getCacheMeta();
-        if(meta && meta.datasets && Object.keys(meta.datasets).length>0){
+        if(meta && meta.verze===VERZE_DAT && meta.datasets && Object.keys(meta.datasets).length>0){
             elLoading.innerHTML='<h2>Načítání z cache…</h2>';
             const prog=document.createElement('div');prog.id='loading-progress';elLoading.appendChild(prog);
             let cachedCount=0;
@@ -876,7 +1010,17 @@ async function loadAll(forceReload){
     elLoading.appendChild(prog);
 
     let done=0;
-    const meta={datasets:{},lastSync:Date.now()};
+    const staraMeta=await getCacheMeta();
+    const meta={datasets:{},lastSync:Date.now(),verze:VERZE_DAT};
+    // Když se sada nestáhne, použije se její poslední uložená podoba
+    const zCache=async(cfg,li)=>{
+        const c=await sadaZCache(cfg);
+        if(!c)return false;
+        meta.datasets[cfg.key]=staraMeta.datasets?.[cfg.key]||{count:c.records.length,source:'cache',savedAt:c.savedAt};
+        li.icon.textContent='✓';li.icon.className='load-icon load-ok';
+        li.text.textContent=cfg.name+' ('+c.records.length.toLocaleString('cs')+') — z cache prohlížeče';
+        return true;
+    };
 
     // Load datasets in parallel (small ones) and show manual fallback for large/manual ones
     const promises=DS_CONFIG.map(async cfg=>{
@@ -886,9 +1030,13 @@ async function loadAll(forceReload){
             li.icon.textContent='—';li.icon.className='load-icon';
             li.text.textContent=cfg.name+' — odvozeno z jiných sad';
         }else if(cfg.manualOnly){
-            // Manual-only datasets: handled by pending bar after load completes
-            li.icon.textContent='📁';li.icon.className='load-icon';
-            li.text.textContent=cfg.name+' — ruční načtení po dokončení';
+            // Manual-only datasets: dříve nahraná sada zůstává, jinak pending bar po dokončení
+            if(await zCache(cfg,li)){
+                if(staraMeta.verze!==VERZE_DAT)await saveCachedDataset(cfg.key,datasets[cfg.key].records);
+            }else{
+                li.icon.textContent='📁';li.icon.className='load-icon';
+                li.text.textContent=cfg.name+' — ruční načtení po dokončení';
+            }
         }else if(cfg.large){
             // Large datasets: try auto-fetch first, mark as pending if fails
             li.icon.textContent='⏳';li.icon.className='load-icon load-wait';
@@ -897,15 +1045,18 @@ async function loadAll(forceReload){
                 await loadJsonDataset(cfg,li);
                 meta.datasets[cfg.key]={count:datasets[cfg.key].records.length,source:'json',savedAt:Date.now()};
             }catch(e){
-                li.icon.textContent='📁';li.icon.className='load-icon';
-                li.text.textContent=cfg.name+' — ruční načtení ('+e.message+')';
+                if(!await zCache(cfg,li)){
+                    li.icon.textContent='📁';li.icon.className='load-icon';
+                    li.text.textContent=cfg.name+' — ruční načtení ('+e.message+')';
+                }
             }
         }else{
             try{
                 await loadJsonDataset(cfg,li);
-                meta.datasets[cfg.key]={count:datasets[cfg.key].records.length,source:'json',savedAt:Date.now()};
+                if(datasets[cfg.key].loaded)meta.datasets[cfg.key]={count:datasets[cfg.key].records.length,source:'json',savedAt:Date.now()};
+                else await zCache(cfg,li);
             }catch(e){
-                if(!cfg.optional){
+                if(!await zCache(cfg,li)){
                     li.icon.textContent='✗';li.icon.className='load-icon load-err';
                     li.text.textContent=cfg.name+' — '+e.message;
                 }
@@ -1166,6 +1317,8 @@ function buildVirtualCinnosti(){
             rec.popis=foundPopis;
             if(cin['platnost-od']||cin['má-platnost-činnosti-od'])
                 rec['platnost-od']=cin['platnost-od']||cin['má-platnost-činnosti-od'];
+            if(cin['platnost-činnosti-od'])rec['platnost-od']=cin['platnost-činnosti-od'];
+            if(cin['platnost-činnosti-do'])rec['platnost-do']=cin['platnost-činnosti-do'];
             if(cin['typ-výkonu-činnosti']||cin['typ-výkonu'])
                 rec['typ-výkonu']=cin['typ-výkonu-činnosti']||cin['typ-výkonu'];
             records.push(rec);
@@ -1178,14 +1331,53 @@ function buildVirtualCinnosti(){
     }
 }
 
+// Údaje odvozené z jiných sad nebo z dnešního data. Počítají se při každém spuštění a neukládají se.
+const verejneVyuziti=new Map(); // id údaje → [id agend, které ho využívají jako veřejný]
+function doplnOdvozene(){
+    const sada=k=>datasets[k]&&datasets[k].loaded?datasets[k].records:[];
+    ciselnik.clear();
+    for(const p of sada('ciselniky'))ciselnik.set(p.id,p.název);
+
+    const dnes=new Date().toISOString().slice(0,10);
+    const trva=(r,k)=>r[k+'-od']&&r[k+'-od']<=dnes&&(!r[k+'-do']||r[k+'-do']>=dnes);
+    for(const r of sada('spuu')){
+        r.stav=r.zánik&&r.zánik<=dnes?'Zaniklý':trva(r,'pozastavení')||trva(r,'přerušení')?'Pozastavený nebo přerušený':'Aktivní';
+    }
+
+    // Kategorie → agendy, které je mají mezi vykonavateli
+    const agendyKategorie=new Map();
+    for(const a of sada('agendy')){
+        for(const k of [...(a['vykonávající-kategorie-ovm']||[]),...(a['vykonávající-kategorie-spuú']||[])]){
+            if(!agendyKategorie.has(k))agendyKategorie.set(k,[]);
+            agendyKategorie.get(k).push(a.id);
+        }
+    }
+    for(const r of [...sada('kategorie'),...sada('kategorieSpuu')])if(agendyKategorie.has(r.id))r.agendy=agendyKategorie.get(r.id);
+
+    // Kontexty a datové sady přímo k jednotlivým údajům
+    const kontexty=new Map(sada('kontexty').map(r=>[r.id,(r.kontexty||[]).map(k=>(cs(k['název-kontextu'])||'')+' ('+k['kód-kontextu']+')')]));
+    const datoveSady=new Map(sada('datoveSady').map(r=>[r.id,(r['datové-sady']||[]).map(u=>'https://data.gov.cz/datová-sada?iri='+encodeURIComponent(u))]));
+    for(const o of sada('udaje'))for(const u of o.údaje||[]){
+        if(kontexty.has(u.id))u.kontexty=kontexty.get(u.id);
+        if(datoveSady.has(u.id))u['datové-sady']=datoveSady.get(u.id);
+    }
+
+    verejneVyuziti.clear();
+    for(const r of sada('verejneUdaje'))for(const u of r.využívá||[]){
+        if(!verejneVyuziti.has(u))verejneVyuziti.set(u,[]);
+        verejneVyuziti.get(u).push(r.agenda);
+    }
+}
+
 function buildIndex(){
+    doplnOdvozene();
     globalIndex.clear();
     reverseIndex.clear();
     bareIndex.clear();
 
     // First pass: build globalIndex and bareIndex
     for(const[key,ds]of Object.entries(datasets)){
-        if(!ds.loaded)continue;
+        if(!ds.loaded||ds.config.pomocna)continue;
         ds.records.forEach((rec,idx)=>{
             const id=rec.id;
             const title=cs(rec.název)||cs(rec['název-údaje'])||rec.kód||rec.identifikátor||id||'';
@@ -1207,6 +1399,10 @@ function buildIndex(){
                 if(id.startsWith('kategorie-ovm/')&&rec.kód){
                     bareIndex.set(String(rec.kód),id);
                 }
+                // Jednotlivé údaje vedou na detail objektu nebo subjektu, do kterého patří
+                if(key==='udaje'&&Array.isArray(rec.údaje)){
+                    for(const u of rec.údaje)globalIndex.set(u.id,{dsKey:key,idx,title:(cs(u['název-údaje'])||'')+' ('+u['kód-údaje']+')'});
+                }
                 if(id.startsWith('pracoviště/')){
                     const num=id.replace('pracoviště/','');
                     bareIndex.set(num,id);
@@ -1217,7 +1413,7 @@ function buildIndex(){
 
     // Second pass: build reverseIndex from all record refs
     for(const[key,ds]of Object.entries(datasets)){
-        if(!ds.loaded)continue;
+        if(!ds.loaded||ds.config.pomocna)continue;
         ds.records.forEach((rec,idx)=>{
             const id=rec.id;
             const title=cs(rec.název)||cs(rec['název-údaje'])||rec.kód||rec.identifikátor||id||'';
@@ -1303,7 +1499,7 @@ function _scanRefs(val,refs,depth){
     if(depth<=0||val==null)return;
     if(typeof val==='string'){
         if(isRefId(val)){refs.add(val);return}
-        const resolved=bareIndex.get(val);
+        const resolved=bareRef(val);
         if(resolved)refs.add(resolved);
         return;
     }
@@ -1322,7 +1518,7 @@ function buildTabs(){
     elTabPanels.innerHTML='';
     DS_CONFIG.forEach(cfg=>{
         const ds=datasets[cfg.key];
-        if(!ds.loaded||ds.records.length===0)return;
+        if(cfg.pomocna||!ds.loaded||ds.records.length===0)return;
         const btn=document.createElement('button');
         btn.className='tab-btn';btn.role='tab';btn.id='tab-'+cfg.key;
         btn.setAttribute('aria-controls','panel-'+cfg.key);
@@ -1519,7 +1715,9 @@ function renderDatasetPanel(key){
 
 function detectFilterableCols(ds,cols){
     const result=[];
-    const sampleSize=Math.min(ds.records.length,2000);
+    // Celá sada, ne vzorek: jinak by ve filtru chyběly hodnoty a počty by byly jen odhad.
+    // U sloupců s mnoha hodnotami smyčka skončí hned po čtyřicáté první.
+    const sampleSize=ds.records.length;
     cols.forEach(col=>{
         if(col.type==='subarray'||col.type==='object')return;
         const counts=new Map();
@@ -1533,17 +1731,16 @@ function detectFilterableCols(ds,cols){
             if(counts.size>40)break;
         }
         if(counts.size>=2&&counts.size<=40){
-            const scale=ds.records.length/sampleSize;
             const values=[...counts.entries()]
                 .sort((a,b)=>b[1]-a[1])
                 .map(([v,c])=>{
                     let label=v;
                     if(v.includes('/')&&isRefId(v)){
                         const ref=globalIndex.get(v);
-                        if(ref)label=ref.title+' ('+v.split('/').pop()+')';
-                        else label=v.split('/').pop();
+                        const coded=codedLabel(v);
+                        label=(ref?ref.title:coded?coded.label:'')+' ('+v.split('/').pop()+')';
                     }
-                    return{raw:v,label,count:sampleSize<ds.records.length?Math.round(c*scale):c};
+                    return{raw:v,label,count:c};
                 });
             result.push({key:col.key,title:col.title,values});
         }
@@ -1778,7 +1975,7 @@ function renderCellValue(td,rawVal,col,dsKey){
     if(val==null||val===''){td.textContent='—';td.style.color='#999';return}
 
     // Never resolve bareIndex for identifier/number fields — show raw value
-    const skipBareFields=new Set(['ičo','identifikátor','kód','identifikátor-ds','kód-isvs','identifikátor-údaje']);
+    const skipBareFields=new Set(['ičo','identifikátor','kód','kód-agendy','identifikátor-ds','kód-isvs','identifikátor-údaje']);
     const skipBare=skipBareFields.has(col.key);
 
     if(!skipBare&&typeof val==='string'&&isRefId(val)){
@@ -1796,7 +1993,7 @@ function renderCellValue(td,rawVal,col,dsKey){
         td.textContent=val;return;
     }
 
-    if(!skipBare&&typeof val==='string'&&bareIndex.has(val)){
+    if(!skipBare&&typeof val==='string'&&bareRef(val)){
         const ref=resolveRef(val);
         if(ref&&ref.dsKey!==dsKey){
             const a=document.createElement('a');a.href='#';a.className='ref-link';
@@ -1814,14 +2011,10 @@ function renderCellValue(td,rawVal,col,dsKey){
 
     if(Array.isArray(val)){
         if(col.type==='subarray'){const b=document.createElement('span');b.className='sub-count';b.textContent=val.length+' zázn.';td.appendChild(b);return}
-        if(val.length>0&&typeof val[0]==='string'&&(isRefId(val[0])||bareIndex.has(val[0]))){
+        if(val.length>0&&typeof val[0]==='string'&&(isRefId(val[0])||bareRef(val[0]))){
             val.slice(0,3).forEach((v,i)=>{
                 if(i>0)td.appendChild(document.createTextNode(', '));
-                const ref=resolveRef(v);
-                if(ref&&(isRefId(v)||ref.dsKey!==dsKey)){
-                    const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;a.title=v;
-                    a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});td.appendChild(a);
-                }else td.appendChild(document.createTextNode(valToString(v)));
+                vlozHodnotu(td,v,col.key);
             });
             if(val.length>3)td.appendChild(document.createTextNode(` … (+${val.length-3})`));
             return;
@@ -1914,11 +2107,10 @@ function exportData(key,fmt){
         const raw=rec[col.key];const val=cs(raw);
         if(val==null)return '';
         if(typeof val==='boolean')return val?'Ano':'Ne';
-        if(typeof val==='string'&&isRefId(val)){const ref=resolveRef(val);return ref?ref.title+' ('+val+')':val}
-        if(typeof val==='string'&&bareIndex.has(val)){const ref=resolveRef(val);return ref?ref.title+' ('+val+')':val}
+        if(typeof val==='string'&&(isRefId(val)||bareRef(val))){const ref=resolveRef(val);return ref?ref.title+' ('+val+')':valToString(val)}
         if(Array.isArray(val)){
             return val.map(v=>{
-                if(typeof v==='string'&&(isRefId(v)||bareIndex.has(v))){const r=resolveRef(v);return r?r.title:v}
+                if(typeof v==='string'&&(isRefId(v)||bareRef(v))){const r=resolveRef(v);return r?r.title:valToString(v)}
                 return valToString(v);
             }).join('; ');
         }
@@ -2026,13 +2218,11 @@ function computePusobnost(rec){
         }
         debugInfo.steps.push('2a: přímé role pro '+ovmId+': '+directRoleCount);
 
-        // 2b: Roles via kategorie — role records reference orgán-veřejné-moci/KOxxx
+        // 2b: Roles via kategorie — role odkazují na kategorie-ovm/KOxxx
         for(const katId of katVals){
             const kCode=katId.replace('kategorie-ovm/','');
             const kName=katNames[kCode]||kCode;
-            // In role dataset, kategorie are referenced as orgán-veřejné-moci/KOxxx
-            const katOvmId='orgán-veřejné-moci/'+kCode;
-            const katRoles=(reverseIndex.get(katOvmId)||[]).filter(r=>r.dsKey==='role');
+            const katRoles=(reverseIndex.get(katId)||[]).filter(r=>r.dsKey==='role');
             let katCount=0;
             for(const ref of katRoles){
                 addRole(roleDs.records[ref.idx], kName);
@@ -2084,7 +2274,7 @@ function computePusobnost(rec){
             }
             if(cinnosti.length===0){
                 for(const[k,v] of Object.entries(pusRec)){
-                    if(k==='id'||k==='type')continue;
+                    if(k==='id'||k==='type'||k==='nevykonávané-činnosti')continue;
                     const vals=Array.isArray(v)?v:[v];
                     for(const val of vals){if(typeof val==='string'&&val.startsWith('činnost/'))cinnosti.push(val)}
                 }
@@ -2591,8 +2781,8 @@ function showDetail(dsKey,idx){
     const skipKeys=new Set(['type','id']);
     // For OVM, kategorie-ovm is shown in custom section below
     if(dsKey==='ovm') skipKeys.add('kategorie-ovm');
-    // For ISVS, hide verze (displays incorrectly)
-    if(dsKey==='isvs') skipKeys.add('verze');
+    // SPUÚ: kategorie jsou níže v tabulce i s daty zařazení
+    if(dsKey==='spuu') skipKeys.add('kategorie-spuú');
     const subArrayKeys=[];
 
     Object.entries(rec).forEach(([key,rawVal])=>{
@@ -2630,6 +2820,8 @@ function showDetail(dsKey,idx){
     if(dsKey==='ovm'){
         renderOvmCustomSections(elDetailBody, rec);
     }
+    if(dsKey==='agendy') renderVerejneUdajeAgendy(elDetailBody, rec);
+    if(dsKey==='udaje') renderVyuzitiUdaju(elDetailBody, rec);
 
     renderRelated(dsKey,rec);
 
@@ -2650,12 +2842,53 @@ function showDetail(dsKey,idx){
     elDetailTitle.focus();
 }
 
+// Tabulka pro vlastní sekce detailu; řádek je pole hodnot pro vlozHodnotu()
+function vlozSekci(container,nadpis,sloupce,radky){
+    const sec=document.createElement('div');sec.className='related-section';
+    const h3=document.createElement('h3');h3.textContent=nadpis;sec.appendChild(h3);
+    const wrap=document.createElement('div');wrap.className='table-wrap';
+    const table=document.createElement('table');table.style.fontSize='.85rem';
+    const hr=document.createElement('tr');
+    sloupce.forEach(t=>{const th=document.createElement('th');th.scope='col';th.textContent=t;hr.appendChild(th)});
+    const thead=document.createElement('thead');thead.appendChild(hr);table.appendChild(thead);
+    const tbody=document.createElement('tbody');
+    radky.forEach(r=>{const tr=document.createElement('tr');r.forEach(v=>{const td=document.createElement('td');vlozHodnotu(td,v);tr.appendChild(td)});tbody.appendChild(tr)});
+    table.appendChild(tbody);wrap.appendChild(table);sec.appendChild(wrap);container.appendChild(sec);
+}
+
+// Agenda: které veřejné údaje využívá, po objektech
+function renderVerejneUdajeAgendy(container,rec){
+    const zaznam=(datasets['verejneUdaje']?.records||[]).find(r=>r.agenda===rec.id);
+    if(!zaznam||!zaznam.využívá)return;
+    const skupiny=new Map();
+    for(const u of zaznam.využívá){
+        const ref=globalIndex.get(u);
+        const o=ref?datasets['udaje'].records[ref.idx]:null;
+        const klic=o?o.id:'';
+        if(!skupiny.has(klic))skupiny.set(klic,{agenda:o?o.agenda:null,udaje:[]});
+        skupiny.get(klic).udaje.push(ref?ref.title:u);
+    }
+    vlozSekci(container,'Využívané veřejné údaje ('+zaznam.využívá.length+')',['Agenda, kde jsou údaje vedeny','Objekt nebo subjekt','Údaje'],
+        [...skupiny].map(([o,g])=>[g.agenda,o||null,g.udaje]));
+}
+
+// Objekt nebo subjekt údajů: které agendy jeho údaje využívají jako veřejné
+function renderVyuzitiUdaju(container,rec){
+    const agendy=new Map();
+    for(const u of rec.údaje||[])for(const a of verejneVyuziti.get(u.id)||[]){
+        if(!agendy.has(a))agendy.set(a,[]);
+        agendy.get(a).push((cs(u['název-údaje'])||'')+' ('+u['kód-údaje']+')');
+    }
+    if(agendy.size===0)return;
+    vlozSekci(container,'Využití jako veřejné údaje (agend: '+agendy.size+')',['Agenda','Údaje'],[...agendy]);
+}
+
 function renderDetailVal(dd,rawVal,fieldKey){
     const val=cs(rawVal);
     if(val==null||val===''){dd.textContent='(prázdné)';dd.className='empty';return}
 
     // Never resolve bareIndex for identifier/number fields — show raw value
-    const skipBareFields=new Set(['ičo','identifikátor','kód','identifikátor-ds','kód-isvs']);
+    const skipBareFields=new Set(['ičo','identifikátor','kód','kód-agendy','identifikátor-ds','kód-isvs']);
     const skipBare=skipBareFields.has(fieldKey);
 
     if(typeof val==='string'&&isRefId(val)){
@@ -2671,7 +2904,7 @@ function renderDetailVal(dd,rawVal,fieldKey){
         dd.textContent=val;return;
     }
 
-    if(!skipBare&&typeof val==='string'&&bareIndex.has(val)){
+    if(!skipBare&&typeof val==='string'&&bareRef(val)){
         const ref=resolveRef(val);
         if(ref){const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;a.title=bareIndex.get(val);
         a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});dd.appendChild(a);dd.appendChild(document.createTextNode(' ('+val+')'));return}
@@ -2687,15 +2920,7 @@ function renderDetailVal(dd,rawVal,fieldKey){
         val.forEach((item,i)=>{
             if(i>0)dd.appendChild(document.createElement('br'));
             const span=document.createElement('span');
-            if(typeof item==='string'&&(isRefId(item)||bareIndex.has(item))){
-                const ref=resolveRef(item);
-                if(ref){const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;a.title=item;
-                a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});span.appendChild(a)}
-                else if(item.startsWith('/eli/')){const a=document.createElement('a');a.href='https://www.e-sbirka.cz'+item;a.target='_blank';a.rel='noopener';a.textContent=item;span.appendChild(a)}
-                else span.textContent=item;
-            }else if(typeof item==='string'&&item.startsWith('/eli/')){
-                const a=document.createElement('a');a.href='https://www.e-sbirka.cz'+item;a.target='_blank';a.rel='noopener';a.textContent=item;span.appendChild(a);
-            }else span.textContent=valToString(item);
+            vlozHodnotu(span,item,fieldKey);
             dd.appendChild(span);
         });
         return;
@@ -2719,7 +2944,7 @@ function renderDetailVal(dd,rawVal,fieldKey){
 
 function renderSubTable(container,arr){
     const allKeys=new Set();
-    arr.slice(0,30).forEach(item=>{if(typeof item==='object'&&item)Object.keys(item).forEach(k=>allKeys.add(k))});
+    arr.forEach(item=>{if(typeof item==='object'&&item)Object.keys(item).forEach(k=>allKeys.add(k))});
     const types=new Set(arr.map(r=>r?.type).filter(Boolean));
     const cols=[...allKeys].filter(k=>!(k==='type'&&types.size<=1));
 
@@ -2736,41 +2961,7 @@ function renderSubTable(container,arr){
         const td0=document.createElement('td');td0.textContent=i+1;td0.style.cssText='color:#999;text-align:right';tr.appendChild(td0);
         cols.forEach(k=>{
             const td=document.createElement('td');
-            const raw=item?.[k];
-            const val=cs(raw);
-            if(val==null||val===''){td.textContent='—';td.style.color='#999'}
-            else if(typeof val==='string'&&(isRefId(val)||bareIndex.has(val))){
-                const ref=resolveRef(val);
-                if(ref){const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;a.title=val;
-                a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});td.appendChild(a)}
-                else{const coded=codedLabel(val);if(coded){const b=document.createElement('span');b.className='type-badge '+coded.badgeClass;b.textContent=coded.label;td.appendChild(b)}else td.textContent=val}
-            }else if(Array.isArray(val)){
-                val.forEach((v,j)=>{
-                    if(j>0)td.appendChild(document.createTextNode(', '));
-                    if(typeof v==='string'&&(isRefId(v)||bareIndex.has(v))){
-                        const ref=resolveRef(v);
-                        if(ref){const a=document.createElement('a');a.href='#';a.className='ref-link';a.textContent=ref.title;
-                        a.addEventListener('click',e=>{e.preventDefault();showDetail(ref.dsKey,ref.idx)});td.appendChild(a)}
-                        else td.appendChild(document.createTextNode(v));
-                    }else if(typeof v==='string'&&v.startsWith('/eli/')){
-                        const a=document.createElement('a');a.href='https://www.e-sbirka.cz'+v;a.target='_blank';a.rel='noopener';a.textContent=v;td.appendChild(a);
-                    }else if(typeof v==='object'&&v){td.appendChild(document.createTextNode(valToString(v)))}
-                    else td.appendChild(document.createTextNode(String(v)));
-                });
-            }else if(typeof val==='boolean'){td.textContent=val?'Ano':'Ne'}
-            else if(typeof val==='string'&&val.startsWith('/eli/')){const a=document.createElement('a');a.href='https://www.e-sbirka.cz'+val;a.target='_blank';a.rel='noopener';a.textContent=val;td.appendChild(a)}
-            else if(typeof val==='object'){
-                const inner=document.createElement('dl');inner.className='dl';inner.style.margin='0';
-                Object.entries(val).forEach(([ik,iv])=>{if(iv!=null&&ik!=='type'){
-                    const idt=document.createElement('dt');idt.textContent=humanize(ik);idt.style.cssText='font-size:0.8rem;margin-top:4px';inner.appendChild(idt);
-                    const idd=document.createElement('dd');renderDetailVal(idd,iv,ik);inner.appendChild(idd)}});
-                td.appendChild(inner);
-            }else{
-                const coded=codedLabel(val);
-                if(coded){const b=document.createElement('span');b.className='type-badge '+coded.badgeClass;b.textContent=coded.label;td.appendChild(b)}
-                else if(typeof val==='string'&&/^\d{4}-\d{2}-\d{2}/.test(val))td.textContent=fmtDate(val);
-                else td.textContent=String(val);
-            }
+            vlozHodnotu(td,item?.[k],k);
             tr.appendChild(td);
         });
         tbody.appendChild(tr);
