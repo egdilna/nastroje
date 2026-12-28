@@ -25,7 +25,7 @@ Příznaky mění celé chování načítání:
 - **`large`** (např. `role`) — pokusí se stáhnout automaticky, při selhání skončí v „pending baru“
   s nabídkou ručního načtení souboru z disku.
 - **`manualOnly`** (např. `pusobnost`) — nikdy se nestahuje automaticky, jen ručně.
-- **`virtual`** (např. `cinnosti`) — **nestahuje se vůbec**, sestavuje se z jiných sad
+- **`virtual`** (`cinnosti`, `kontextyUdaju`) — **nestahuje se vůbec**, sestavuje se z jiných sad
   (`buildVirtualCinnosti()` z inline dat v agendách). Pokud už existují reálná jména, nepřepisuje je.
 
 - **`pomocna`** (`verejneUdaje`, `kontexty`, `datoveSady`, `ciselniky`) — nemá záložku ani se neindexuje,
@@ -78,6 +78,9 @@ nebo číslo předpisu ukáže jako odkaz na ISVS se stejným číslem.
   seznam, vnořený objekt). Nové sekce detailu stav přes `vlozSekci()`.
 - `doplnOdvozene()` počítá údaje odvozené z jiných sad (stav SPUÚ, agendy kategorií, kontexty
   a datové sady údajů, využití veřejných údajů). Neukládají se do cache.
+
+Záložku Kontexty (`kontextyUdaju`) skládá `doplnOdvozene()` z pomocné sady `kontexty` a z údajů;
+detail je v `renderKontext()`.
 
 ## Transformace záznamů (specifika RPP)
 - `flattenPusobnostRecord()` — zplošťuje vnořený objekt `registrace` (agenda, ovm, spuú, datum)
