@@ -28,6 +28,10 @@ Příznaky mění celé chování načítání:
 - **`virtual`** (např. `cinnosti`) — **nestahuje se vůbec**, sestavuje se z jiných sad
   (`buildVirtualCinnosti()` z inline dat v agendách). Pokud už existují reálná jména, nepřepisuje je.
 
+- **`pomocna`** (`verejneUdaje`, `kontexty`, `datoveSady`, `ciselniky`) — nemá záložku ani se neindexuje,
+  jen doplňuje údaje do detailů a názvy kódů.
+- **`soubory`** (`ciselniky`) — místo jednoho `jsonUrl` seznam souborů, stahuje `nactiCiselniky()`.
+
 Přidání nové datové sady = položka v `DS_CONFIG` + případná specifická transformace
 v `processJsonRecord()`. `BASE_JSON` a `RDF_BASE` jsou konstanty nahoře; identifikátory
 záznamů jsou URI začínající `RDF_BASE`.
@@ -41,9 +45,12 @@ záznamů jsou URI začínající `RDF_BASE`.
 - Vadné záznamy se přeskakují („skip bad record“), načítání kvůli nim nepadá.
 
 ## Cache v IndexedDB
-`IDB_NAME='rpp-prohlizec'`, `IDB_VERSION` (aktuálně **23**), stores `datasets` a `meta`.
-**Změna schématu dat v cache vyžaduje zvýšení `IDB_VERSION`** — jinak uživatelům zůstanou
-nekompatibilní data. `DATE_PROPS` mapuje pro každou sadu název datumové vlastnosti a slouží
+`IDB_NAME='rpp-prohlizec'`, stores `datasets` a `meta`.
+**Změna zpracování záznamů nebo sad vyžaduje zvýšení `VERZE_DAT`** — sady se pak každému jednou samy
+stáhnou znovu. Samotné zvýšení `IDB_VERSION` stará data nesmaže, na to nespoléhej. Ručně nahraná
+Působnost se nemaže, jen znovu projde `processJsonRecord()`, který proto musí zvládnout i už zpracovaný
+záznam. Když se sada nestáhne, použije se její poslední podoba z cache (`sadaZCache()`).
+`DATE_PROPS` mapuje pro každou sadu název datumové vlastnosti a slouží
 k **inkrementální aktualizaci** (`incrementalUpdate()`). Správa je v panelu „⚙ Správa dat“:
 aktualizovat změny / načíst vše znovu / vymazat cache (`fullReload()`, `clearCache()`).
 
@@ -57,9 +64,24 @@ aktualizovat změny / načíst vše znovu / vymazat cache (`fullReload()`, `clea
 `enrichFromUri()` dopočítává reference z tvaru URI (`agenda/Axxx`, `činnost/{A}/{C}`,
 `kategorie-ovm/KOxxx`, `působnost/{agenda}/{entita}`). Když měníš tvary URI, projdi obě funkce.
 
+Komu patří role nebo působnost, určuje konec URI: `drzitelZUri()` rozliší OVM, SPUÚ (`….9999`)
+a kategorie (`KO…`, `KU…`). Výsledek je i v poli `zdroj`.
+
+`bareRef()` převádí krátké kódy na celé ID. **Čistá čísla záměrně nepřevádí**, jinak se rok, částka
+nebo číslo předpisu ukáže jako odkaz na ISVS se stejným číslem.
+
+## Názvy kódů a vykreslení hodnot
+- Názvy kódů dává `codedLabel()` z číselníků RPP (`cis_*.json`) podle **celého** identifikátoru;
+  `PROVOZ` je u fáze ISVS a u výdajů něco jiného. Popisky nepiš natvrdo do kódu, přidej číselník
+  do `soubory`.
+- `vlozHodnotu()` je společné vykreslení hodnoty (odkaz, název kódu, ustanovení, datum, částka,
+  seznam, vnořený objekt). Nové sekce detailu stav přes `vlozSekci()`.
+- `doplnOdvozene()` počítá údaje odvozené z jiných sad (stav SPUÚ, agendy kategorií, kontexty
+  a datové sady údajů, využití veřejných údajů). Neukládají se do cache.
+
 ## Transformace záznamů (specifika RPP)
 - `flattenPusobnostRecord()` — zplošťuje vnořený objekt `registrace` (agenda, ovm, spuú, datum)
-  a bere `činnosti` jako pole; dopočítává pole `zdroj` (OVM nebo kategorie).
+  a skládá `činnosti` z `výkon-činností` (původní skupiny nechává jen tam, kde nesou podpůrný IS); dopočítává pole `zdroj` (OVM nebo kategorie).
 - `flattenIsvsRecord()` — vytahuje `správce-isvs` a `provozovatel-isvs` z vnořených objektů.
 - Ostatní sady jdou generickou cestou + `enrichFromUri()`.
 
