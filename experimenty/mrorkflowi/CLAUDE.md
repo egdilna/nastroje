@@ -37,6 +37,7 @@ hodnota je v `text`), `poznamka`, `komentare:[{id,text,cas}]`, `sbaleno`, `inclu
 - Soubory v řádcích: `u.soubor={cesta,nazev,velikost,zmeneno}`, soubor leží vedle hlavního souboru v repozitáři (`vlozitSoubor`, `novaVerzeSouboru`, `stahnoutSoubor`, `smazatSouborZRepa`), datum a velikost se po načtení dotahují do paměti (`obnovInfoSouboru`). OPML export/import (`exportOpml`, `opmlNaUzly`). CriticMarkup a označení se vykreslují jen jako ins/del/mark a `role="comment"`, bez pomocných textů.
 - Datum na konci textu (za mezerou) se zobrazí jako „termín: 3.7.2026“ (`datumNaKonci`, obě pravidla `zobrazDatumy`).
 - Štítky #slovo i @slovo (klíč "slovo" / "@slovo", `klicStitku`, `zobrazStitek`); jen na začátku nebo za mezerou či ( , ; a mimo adresy, odkazy a `kód` — e-maily ani kotvy v URL se nechytají.
+- Souhrn větve V / Shift+V (`souhrnVetve`, počítá i obsah zrcadel). Záložky: B + písmeno skok, B + Shift+písmeno uložit (s dotazem na přepsání), B B seznam; `dok.zalozky`, čekání 2 s v `zalozkaCeka` (capture listener). Našeptávač i v rychlém přidání.
 - Vložený `{{ID}}` řádku ve stylu odkaz (či obrázek s adresou) je přímo odkaz na jeho adresu, ne na řádek.
 - Výpis `{oblíbené}` / `{oblíbené*}` v poznámce (`RE_OBLIBENE_VYPIS`, `radkyOblibene`); všechny výpisy ({obsah}, {tag:}, {emoji:}, {oblíbené}) snesou i zdvojené závorky.
 - Word: číslované seznamy jsou skutečné seznamy Wordu (numPr, vlastní abstractNum na každý seznam = `skupina` z `polozkyExportu`, formát podle druhu, 1.1. sdílí číslování s rodičem); odrážky jedna definice na symbol.
