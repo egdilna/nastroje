@@ -2,6 +2,9 @@ multisection
 
 ## Novinky k našim nástrojům
 
+28.12.2026: Významně přepracován RPP prohlížeč. Doplněna data, vypisují se správné společné hodnoty číselníků a doplněno víc jak 40 nových dat či propojení. Taky se výrazně zrychlilo prohledávání.
+
+
 22.11.2026: Máme nový nástroj a to tzv. [[FakeForms - mock zjednodušených formulářů]]. To je mock pro tzv. EasyForms. Pokud netušíte, co to je, asi to nepotřebujete. Ale pokud ano, tak se mrkněte, je to skvělý pomocník.
 
 
@@ -73,7 +76,7 @@ multisection
 
 | Datum | Typ | Popis |
 | --- | --- | --- |
-| (žádný záznam) | | |
+| 28. 12. 2026 | Funkce | Významná změna verze: Kromě oprav chyb především doplněno 9 nových datových sad, doplněno vypisování hodnot společných číselníků a doplněno dalších více jak 50 propojení dat. |
 
 
 ## Změny a novinky v Opendata prohlížeči
