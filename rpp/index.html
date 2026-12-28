@@ -281,6 +281,11 @@ const DS_CONFIG = [
      jsonUrl:BASE_JSON+'udaje.json',
      tableCols:['kód','název','popis','agenda'],
      idPrefix:'objekt-subjekt/'},
+    // Skládá doplnOdvozene() z pomocné sady kontexty a z údajů
+    {key:'kontextyUdaju', name:'Kontexty',
+     jsonUrl:BASE_JSON+'kontexty.json',
+     tableCols:['kód','název','agenda','počet-údajů','počet-objektů'],
+     idPrefix:'kontext/', virtual:true, optional:true},
     {key:'opravneni', name:'Oprávnění k údajům',
      jsonUrl:BASE_JSON+'opravneni_k_udajum.json',
      tableCols:['kód','z-agendy','do-agendy','typ-oprávnění'],
@@ -1355,11 +1360,25 @@ function doplnOdvozene(){
     for(const r of [...sada('kategorie'),...sada('kategorieSpuu')])if(agendyKategorie.has(r.id))r.agendy=agendyKategorie.get(r.id);
 
     // Kontexty a datové sady přímo k jednotlivým údajům
-    const kontexty=new Map(sada('kontexty').map(r=>[r.id,(r.kontexty||[]).map(k=>(cs(k['název-kontextu'])||'')+' ('+k['kód-kontextu']+')')]));
+    const kontexty=new Map(sada('kontexty').map(r=>[r.id,r.kontexty||[]]));
+    const skupiny=new Map(); // id kontextu → záznam záložky Kontexty
     const datoveSady=new Map(sada('datoveSady').map(r=>[r.id,(r['datové-sady']||[]).map(u=>'https://data.gov.cz/datová-sada?iri='+encodeURIComponent(u))]));
     for(const o of sada('udaje'))for(const u of o.údaje||[]){
-        if(kontexty.has(u.id))u.kontexty=kontexty.get(u.id);
+        for(const k of kontexty.get(u.id)||[]){
+            if(!skupiny.has(k.id))skupiny.set(k.id,{id:k.id,'kód':k['kód-kontextu'],'název':k['název-kontextu'],agenda:o.agenda,'údaje':[],objekty:[]});
+            const g=skupiny.get(k.id);
+            g.údaje.push(u.id);
+            if(!g.objekty.includes(o.id))g.objekty.push(o.id);
+        }
+        if(kontexty.has(u.id))u.kontexty=kontexty.get(u.id).map(k=>k.id);
         if(datoveSady.has(u.id))u['datové-sady']=datoveSady.get(u.id);
+    }
+
+    if(skupiny.size>0){
+        const ds=datasets['kontextyUdaju'];
+        ds.records=[...skupiny.values()].sort((a,b)=>a.kód.localeCompare(b.kód,'cs',{numeric:true}))
+            .map(g=>({...g,'počet-údajů':g.údaje.length,'počet-objektů':g.objekty.length}));
+        ds.loaded=true;
     }
 
     verejneVyuziti.clear();
@@ -2783,6 +2802,8 @@ function showDetail(dsKey,idx){
     if(dsKey==='ovm') skipKeys.add('kategorie-ovm');
     // SPUÚ: kategorie jsou níže v tabulce i s daty zařazení
     if(dsKey==='spuu') skipKeys.add('kategorie-spuú');
+    // Kontext: údaje a objekty jsou níže ve vlastní tabulce
+    if(dsKey==='kontextyUdaju'){skipKeys.add('údaje');skipKeys.add('objekty')}
     const subArrayKeys=[];
 
     Object.entries(rec).forEach(([key,rawVal])=>{
@@ -2822,6 +2843,7 @@ function showDetail(dsKey,idx){
     }
     if(dsKey==='agendy') renderVerejneUdajeAgendy(elDetailBody, rec);
     if(dsKey==='udaje') renderVyuzitiUdaju(elDetailBody, rec);
+    if(dsKey==='kontextyUdaju') renderKontext(elDetailBody, rec);
 
     renderRelated(dsKey,rec);
 
@@ -2870,6 +2892,31 @@ function renderVerejneUdajeAgendy(container,rec){
     }
     vlozSekci(container,'Využívané veřejné údaje ('+zaznam.využívá.length+')',['Agenda, kde jsou údaje vedeny','Objekt nebo subjekt','Údaje'],
         [...skupiny].map(([o,g])=>[g.agenda,o||null,g.udaje]));
+}
+
+// Kontext: jeho údaje po objektech a agendy, které k nim mají oprávnění
+function renderKontext(container,rec){
+    const nazev=id=>{const r=globalIndex.get(id);return r?r.title:id};
+    const vKontextu=new Set(rec.údaje);
+    vlozSekci(container,'Údaje v kontextu ('+rec.údaje.length+')',['Objekt nebo subjekt','Údaje'],rec.objekty.map(o=>{
+        const ref=globalIndex.get(o);
+        const udaje=ref?datasets['udaje'].records[ref.idx].údaje||[]:[];
+        return[o,udaje.filter(u=>vKontextu.has(u.id)).map(u=>nazev(u.id))];
+    }));
+    const agendy=new Map();
+    for(const o of datasets['opravneni']?.records||[]){
+        const spolecne=(o.údaje||[]).filter(u=>vKontextu.has(u.údaj));
+        if(spolecne.length===0)continue;
+        const a=o['do-agendy'];
+        if(!agendy.has(a))agendy.set(a,{udaje:new Set(),opravneni:[],typy:new Set()});
+        const g=agendy.get(a);
+        spolecne.forEach(u=>g.udaje.add(u.údaj));
+        g.opravneni.push(o.id);
+        if(o['typ-oprávnění'])g.typy.add(o['typ-oprávnění']);
+    }
+    if(agendy.size===0)return;
+    vlozSekci(container,'Agendy s oprávněním k údajům kontextu ('+agendy.size+')',['Agenda','Pokryté údaje','Typ oprávnění','Oprávnění'],
+        [...agendy].sort((x,y)=>y[1].udaje.size-x[1].udaje.size).map(([a,g])=>[a,g.udaje.size+' z '+rec.údaje.length,[...g.typy],g.opravneni]));
 }
 
 // Objekt nebo subjekt údajů: které agendy jeho údaje využívají jako veřejné
