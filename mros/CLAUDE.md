@@ -595,7 +595,7 @@ dlaždicí `ovladaniDlazdice()` přidá řádek: pořadí jako **nativní** `<in
 `role="slider"` VoiceOver na iPhonu švihem neovládá — a tlačítka *Akce* (`nabidkaDlazdice`),
 *Přesunout* (`presunNaPlochu`) a *Smazat*. Ovládání je **vedle** odkazu dlaždice v `li`, ne
 v něm. Na konci mřížky je v režimu úprav *＋ Nová dlaždice*; v liště už toto tlačítko není,
-`#tl-nove` s přístupovou klávesou N žije schované v `.jenproctecku` vedle `I` a `A`.
+`#tl-nove` s přístupovou klávesou N žije schované v `.jenproctecku` vedle `I` a `A`, navíc s `aria-hidden` a `tabindex=-1` — VoiceOver by ho jinak dotykem i šipkami našel jako tlačítko v liště. Během režimu úprav se automatické ukládání pozastaví (`naplanovatSync()` i dvouminutová pojistka) a po vypnutí se uloží jednou; uložení při skrytí karty a zavření stránky zůstává.
 Stav `rezimUprav` je nastavení zobrazení tohoto prohlížeče a ukládá se do konfigurace
 v `localStorage` vedle přístupu k repozitáři — jediná výjimka, žádná data prostředí.
 
