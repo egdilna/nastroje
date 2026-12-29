@@ -224,6 +224,12 @@ data: URL zpět; starší odkazy bez `binarni` (data: URL jako text v `.txt`) na
 a při dalším uložení je převede na binární a starý `.txt` odebere. `kUlozeni()` (záloha
 ke stažení) obsahuje data celá.
 
+**Token sdílený s DKM.** DKM běží na stejné doméně a token drží v `localStorage` pod
+`dkm-github-token`. `prevzitTokenZDkm()` (volá ho `nacist()`) ho převezme a nastaví
+`S.github.tokenZDkm = true`, takže výměna tokenu v DKM se projeví i v MROS. Ručně zapsaný
+token v okně GitHubu nastaví `tokenZDkm = false` a má přednost; tlačítko *Převzít token
+z DKM* ho vrátí. Příznak je v sekci `github`, do repozitáře se tedy nedostane.
+
 **Pojistka proti přepsání:** `ghNacteno` je `false`, dokud nevíme, co v souboru je.
 `ghUlozit()` v tom stavu **neuloží nic** — jinak by jedno neúspěšné načtení tiše
 přepsalo celé prostředí prázdným. Nastaví se po úspěšném načtení, když soubor ještě
