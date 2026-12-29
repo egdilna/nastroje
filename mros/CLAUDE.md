@@ -184,7 +184,7 @@ Volá se po načtení stavu, po založení plochy a po přejmenování — ale a
 
 ## 6. Úložiště — jen GitHub
 
-**Do `localStorage` se ukládá výhradně přístup k repozitáři** (`{github:{…}}` pod
+**Do `localStorage` se ukládá výhradně přístup k repozitáři** a příznak režimu úprav (`{github:{…}, rezimUprav}` pod
 klíčem `prostredi-konfigurace-v1`). Žádná uživatelská data. Nezaváděj zpět ukládání
 stavu do prohlížeče — bylo odstraněno kvůli kvótě a limitům na velikost souborů.
 
@@ -587,6 +587,17 @@ plochy — po změně šířky okna nebo po sbalení panelu — proto na `#mrizk
 **Popisek u aplikace vynechává typ.** „Aplikace v okně: Plaud" je o slovo delší pokaždé,
 když se po ploše jede šipkami, a nic to neříká — název aplikace mluví sám. Ostatní typy
 si typ v popisku nechávají, protože u nich „Poznámka" nebo „Úkoly" nese informaci.
+
+**Režim úprav plochy** (`prepnoutRezimUprav()`, přepínač *✏️ Upravit plochu* s `aria-pressed`
+v liště plochy, paleta, hlavní nabídka) je cesta pro dotyk a VoiceOver na mobilu. Pod každou
+dlaždicí `ovladaniDlazdice()` přidá řádek: pořadí jako **nativní** `<input type="range">`
+(`aria-valuetext` „3 z 8", na `change` volá `posunoutNa()` a vrátí fokus na posuvník) — vlastní
+`role="slider"` VoiceOver na iPhonu švihem neovládá — a tlačítka *Akce* (`nabidkaDlazdice`),
+*Přesunout* (`presunNaPlochu`) a *Smazat*. Ovládání je **vedle** odkazu dlaždice v `li`, ne
+v něm. Na konci mřížky je v režimu úprav *＋ Nová dlaždice*; v liště už toto tlačítko není,
+`#tl-nove` s přístupovou klávesou N žije schované v `.jenproctecku` vedle `I` a `A`.
+Stav `rezimUprav` je nastavení zobrazení tohoto prohlížeče a ukládá se do konfigurace
+v `localStorage` vedle přístupu k repozitáři — jediná výjimka, žádná data prostředí.
 
 **Dlaždice nemá nic jiného.** Nemá obsluhu `contextmenu` ani tlačítko nabídky —
 Safari hlásilo dlouhý dotyk jako kontextovou nabídku a dlaždice se místo otevření hádala
