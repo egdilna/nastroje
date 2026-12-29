@@ -120,6 +120,15 @@ button{cursor:pointer;border:0;background:none}
   grid-auto-rows:var(--rada);gap:var(--mezera);margin:0;padding:0;list-style:none;
 }
 #mrizka>li{display:block}
+/* Režim úprav: pod dlaždicí řádek ovládání, dlaždice se smrskne na zbytek buňky */
+#os.upravy #mrizka>li{display:flex;flex-direction:column;gap:6px;min-height:0}
+#os.upravy #mrizka>li>.dlazdice{flex:1;min-height:0}
+.d-upravy{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;background:var(--dlazdice);color:var(--dlazdice-text);border:1px solid var(--ram);border-radius:var(--r-tlacitko);padding:3px 5px}
+.d-upravy input[type=range]{flex:1;min-width:50px;accent-color:var(--akcent)}
+.d-upravy .o-btn{flex:0 0 auto}
+.d-nova{display:flex}
+.d-nova .tl{width:100%;height:100%;justify-content:center;border-style:dashed}
+#tl-upravy[aria-pressed="true"]{outline:2px solid #fff;outline-offset:2px}
 .dlazdice{
   width:100%;height:100%;background:var(--dlazdice);color:var(--dlazdice-text);
   -webkit-touch-callout:none;   /* dlouhý dotyk v Safari nemá vytahovat systémovou nabídku */
@@ -331,12 +340,13 @@ body.prezentace #mrizka>li.soukrome{display:none}
         <button class="tl" id="tl-hledat" title="Hledání ve všem">🔍 Hledat</button>
         <button class="tl" id="tl-paleta" title="Paleta příkazů (F1 nebo Ctrl+Shift+P)">⌨ Příkazy</button>
         <button class="tl" id="tl-okna" title="Seznam všech oken (Shift+F6)">🪟 Okna</button>
-        <button class="tl hlavni" id="tl-nove" accesskey="n" title="Nová dlaždice (přístupová klávesa N)">＋ Nová dlaždice</button>
+        <button class="tl hlavni" id="tl-upravy" aria-pressed="false" title="Režim úprav plochy — u dlaždic se objeví pořadí, akce, přesun a smazání">✏️ Upravit plochu</button>
       </div>
     </div>
     <p class="jenproctecku">
       <button id="ak-dlazdice" accesskey="i">Nabídka dlaždic na této ploše</button>
       <button id="ak-vse" accesskey="a">Nabídka všech dlaždic po plochách</button>
+      <button id="tl-nove" accesskey="n">Nová dlaždice</button>
     </p>
     <div id="dlazdice-obal">
       <ul id="mrizka" aria-labelledby="nazev-plochy"></ul>
@@ -553,8 +563,11 @@ const KLIC="prostredi-konfigurace-v1";
 let nesynchronizovano=false;
 function velikostDat(){ return new Blob([JSON.stringify(S)]).size; }
 function velikostText(b){ return b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" kB":(b/1048576).toFixed(2)+" MB"; }
+/* Režim úprav plochy je nastavení zobrazení tohoto prohlížeče (mobil a počítač
+   každý zvlášť), ne data prostředí — proto leží vedle přístupu k repozitáři. */
+let rezimUprav=false;
 function ulozitKonfiguraci(){
-  try{ localStorage.setItem(KLIC,JSON.stringify({github:S.github})); }
+  try{ localStorage.setItem(KLIC,JSON.stringify({github:S.github,rezimUprav})); }
   catch(e){ log("Přístup k repozitáři nelze uložit",e.message); }
 }
 function ulozit(){
@@ -569,7 +582,7 @@ function ulozit(){
 function nacist(){
   try{
     const d=localStorage.getItem(KLIC);
-    if(d){ const k=JSON.parse(d); S.github=Object.assign(novyStav().github,k.github||{}); log("Přístup k repozitáři načten"); }
+    if(d){ const k=JSON.parse(d); S.github=Object.assign(novyStav().github,k.github||{}); rezimUprav=!!k.rezimUprav; log("Přístup k repozitáři načten"); }
     else log("Bez uloženého přístupu k repozitáři");
   }catch(e){ log("Chyba načítání konfigurace",e.message); }
   prevzitTokenZDkm();
@@ -991,8 +1004,14 @@ function kreslitPlochu(){
        takže ho má v sobě i obsah dlaždice, ne jen jméno odkazu.
        Prázdný náhled (aplikace s adresou) popis nedostane: byl by to jen název znovu. */
     if($(".d-telo",b).textContent.trim()) b.setAttribute("aria-describedby","nazev-"+o.id+" telo-"+o.id);
-    li.append(b); m.append(li);
+    li.append(b);
+    if(rezimUprav) li.append(ovladaniDlazdice(o,seznam));
+    m.append(li);
   }
+  if(rezimUprav) m.append(el("li",{class:"d-nova"},
+    el("button",{class:"tl hlavni",onclick:novaDlazdice},"＋ Nová dlaždice")));
+  $("#os").classList.toggle("upravy",rezimUprav);
+  const tu=$("#tl-upravy"); if(tu) tu.setAttribute("aria-pressed",rezimUprav?"true":"false");
   doplnitPolohu();
   sledovatPolohu();
   tikatHodiny();
@@ -1145,6 +1164,34 @@ function presunPred(a,b){
   const bez=s.filter(x=>x.id!==a), i=bez.indexOf(ob);
   bez.splice(i,0,oa); bez.forEach((x,n)=>x.poradi=n);
   ulozit(); kreslitPlochu(); hlas("Dlaždice přesunuta");
+}
+/* Režim úprav plochy (přepínač v liště). U každé dlaždice se objeví pořadí jako nativní
+   posuvník — jen ten VoiceOver na iPhonu spolehlivě ovládá švihem nahoru a dolů —
+   a tlačítka Akce, Přesunout a Smazat. Ovládání stojí vedle odkazu dlaždice, ne v něm:
+   tlačítko uvnitř odkazu odečítač čte špatně. Klávesové zkratky platí i bez režimu. */
+function prepnoutRezimUprav(){
+  rezimUprav=!rezimUprav; ulozitKonfiguraci(); kreslitPlochu();
+  hlas(rezimUprav?"Režim úprav plochy zapnut":"Režim úprav plochy vypnut");
+}
+function ovladaniDlazdice(o,seznam){
+  const n=seznam.length, poz=seznam.indexOf(o)+1;
+  const r=el("input",{type:"range",min:"1",max:String(n),step:"1",value:String(poz),class:"d-poradi","data-id":o.id,
+    "aria-label":"Pořadí: "+o.nazev,"aria-valuetext":poz+" z "+n,title:"Pořadí dlaždice"});
+  if(n<2) r.disabled=true;
+  r.addEventListener("change",()=>posunoutNa(o.id,+r.value));
+  const tl=(ik,popis,f,tr)=>el("button",{class:"o-btn"+(tr?" "+tr:""),title:popis,"aria-label":popis+": "+o.nazev,onclick:f},ik);
+  return el("div",{class:"d-upravy"},r,
+    tl("⋯","Akce",()=>nabidkaDlazdice(o.id)),
+    tl("📤","Přesunout",()=>presunNaPlochu(o)),
+    tl("🗑","Smazat",()=>smazat(o.id),"zavri"));
+}
+function posunoutNa(i,pozice){
+  const s=naPlose(S.aktivni), o=objekt(i), od=s.indexOf(o);
+  const cil=Math.max(0,Math.min(s.length-1,pozice-1));
+  if(od<0||od===cil) return;
+  s.splice(od,1); s.splice(cil,0,o); s.forEach((x,k)=>x.poradi=k);
+  ulozit(); kreslitPlochu();
+  $(`.d-poradi[data-id="${CSS.escape(i)}"]`)?.focus();
 }
 function posunout(i,smer){
   const s=naPlose(S.aktivni), o=objekt(i), n=s.indexOf(o)+smer;
@@ -1326,7 +1373,7 @@ function izolovatMaximalizovane(){
   const akt=max||(izolovat?oknoVPopredi():null);
   const vid=$$(".okno:not(.min)");
   /* prvky plochy, které se skrývají jednotlivě podle toho, co je pod okny */
-  const prvkyPlochy=[...$$("#mrizka .dlazdice"),...$$(".lista > *:not(.odsun)"),...$$(".lista .odsun > *"),
+  const prvkyPlochy=[...$$("#mrizka .dlazdice"),...$$("#mrizka .d-upravy > *"),...$$("#mrizka .d-nova"),...$$(".lista > *:not(.odsun)"),...$$(".lista .odsun > *"),
     ...$$("#prazdna-plocha > *")];
   const celky=[$(".lista"),$("#dlazdice-obal"),$("#sidebar")];
   let kryti=[];
@@ -5287,6 +5334,7 @@ const paletaPosledni=[];
 function prikazy(){
   const p=[
     {id:"nova-dlazdice",kat:"dlazdice",n:"Nová dlaždice",i:"＋",z:"klávesa N",f:novaDlazdice},
+    {id:"rezim-uprav",kat:"dlazdice",n:"Zapnout nebo vypnout režim úprav plochy",i:"✏️",f:prepnoutRezimUprav},
     {id:"vlozit-dlazdici",kat:"dlazdice",n:"Vložit dlaždici ze souboru JSON",i:"⤒",f:vlozitDlazdiciZeSouboru},
     {id:"dlazdice-plochy",kat:"dlazdice",n:"Dlaždice na této ploše",i:"▦",z:"klávesa I",f:nabidkaDlazdicPlochy},
     {id:"vse-dlazdice",kat:"dlazdice",n:"Všechny dlaždice po plochách",i:"\u{1F5C2}",z:"klávesa A",f:nabidkaVsechDlazdic},
@@ -5524,7 +5572,8 @@ function otevritNabidku(){
     sekce("Dlaždice",[["＋","Vytvořit dlaždici",novaDlazdice,"N"],
       ["▦","Dlaždice na této ploše",nabidkaDlazdicPlochy,"I"],
       ["\u{1F5C2}","Všechny dlaždice po plochách",nabidkaVsechDlazdic,"A"],
-      ["⤒","Vložit dlaždici ze souboru JSON",vlozitDlazdiciZeSouboru]]);
+      ["⤒","Vložit dlaždici ze souboru JSON",vlozitDlazdiciZeSouboru],
+      ["✏️",(rezimUprav?"Vypnout":"Zapnout")+" režim úprav plochy",prepnoutRezimUprav]]);
     sekce("Okna",[["▦","Uspořádat vedle sebe",rozlozitOkna],
       ["👁","Zobrazit skrytá okna",()=>{$$(".okno.min").forEach(w=>w.classList.remove("min"));izolovatMaximalizovane();kreslitPanel();}],
       ["🖥","Zobrazit plochu (všechna okna do panelu)",zobrazitPlochu],
@@ -5565,6 +5614,7 @@ $("#tl-panel").addEventListener("click",prepnoutPanel);
 $("#tl-menu").addEventListener("click",otevritNabidku);
 $("#tl-panel-2").addEventListener("click",prepnoutPanel);
 $("#tl-nove").addEventListener("click",novaDlazdice);
+$("#tl-upravy").addEventListener("click",prepnoutRezimUprav);
 $("#tl-nove-2").addEventListener("click",novaDlazdice);
 $("#tl-paleta").addEventListener("click",otevritPaletu);
 $("#tl-okna").addEventListener("click",nabidkaOken);
