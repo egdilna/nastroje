@@ -635,8 +635,9 @@ Další výjimkou jsou **přístupové klávesy** (`accesskey`) — ty neřeší
 (Ctrl+Alt+písmeno na macOS, Alt+písmeno ve Windows). Musí viset na prvku, který je
 v dokumentu, zaostřitelný a **vykreslený**: `display:none` ani `visibility:hidden` je
 vypnou, kdežto `.jenproctecku` (clip na 1 px) je nechá fungovat. Proto mají `I` a `A`
-schované tlačítko `#ak-dlazdice` a `#ak-vse` nad `#dlazdice-obal` — lišta plochy zůstává,
-jak je. Pozor při testování: **stisk přístupové klávesy nejde simulovat** — Chromium ji
+schované tlačítko `#ak-dlazdice` a `#ak-vse` nad `#dlazdice-obal` (a `N` tlačítko `#tl-nove`) —
+lišta plochy zůstává, jak je. Všechna tři mají `aria-hidden` a `tabindex=-1`: odečítač by je
+jinak četl jako tlačítka v liště a tabulátor by na ně skákal; přístupová klávesa funguje dál. Pozor při testování: **stisk přístupové klávesy nejde simulovat** — Chromium ji
 vyhodnocuje dřív, než se synteticky poslaná klávesa dostane ke stránce, takže ani na holé
 stránce s `<button accesskey>` nic nespustí. Testuj proto podmínky (prvek vykreslený,
 zaostřitelný, s popiskem) a chování obsluhy po kliknutí; samotnou klávesu ověří až člověk.
