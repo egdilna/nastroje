@@ -637,7 +637,9 @@ v dokumentu, zaostřitelný a **vykreslený**: `display:none` ani `visibility:hi
 vypnou, kdežto `.jenproctecku` (clip na 1 px) je nechá fungovat. Proto mají `I` a `A`
 schované tlačítko `#ak-dlazdice` nad `#dlazdice-obal` (a `N` tlačítko `#tl-nove`); `A` visí na
 viditelném tlačítku *Všechny dlaždice* (`#ak-vse`) v liště plochy před *Upravit plochu*,
-které uživatel chce mít po ruce. Obě schovaná mají `aria-hidden` a `tabindex=-1`: odečítač by je
+které uživatel chce mít po ruce. V režimu jednoho okna je lišta plochy schovaná, proto
+`tlacitkaDlazdicVOkne()` dává obě nabídky (▦ dlaždice na této ploše, 🗂 všechny dlaždice) do lišty
+okna s třídou `.jen-celoobrazovkove` vedle ⇄ — uživatel je právě tam potřebuje. Obě schovaná mají `aria-hidden` a `tabindex=-1`: odečítač by je
 jinak četl jako tlačítka v liště a tabulátor by na ně skákal; přístupová klávesa funguje dál. Pozor při testování: **stisk přístupové klávesy nejde simulovat** — Chromium ji
 vyhodnocuje dřív, než se synteticky poslaná klávesa dostane ke stránce, takže ani na holé
 stránce s `<button accesskey>` nic nespustí. Testuj proto podmínky (prvek vykreslený,
