@@ -4991,28 +4991,48 @@ function kUlozeni(){
 /* Soubor nad 1 MB neuloží Contents API — musí se poskládat commit z Git Data API. */
 const GH_MEZ=1000000;
 /* Vložené soubory (obsah.data dlaždic typu soubor, i v koši) se neukládají do hlavního
-   JSONu, ale každý zvlášť jako `<cesta bez .json>-soubory/<git sha>.txt`. Hlavní JSON nese
-   jen odkaz `obsah.dataGit = {sha, cesta}`. Soubor je adresovaný obsahem: git sha blobu se
-   spočítá v prohlížeči, a když ho repozitář už má (`ghZnameBloby`), znovu se neposílá.
-   Běžné uložení tak na pomalém internetu posílá jen pár kB místo megabajtů s PDF. */
+   JSONu, ale každý zvlášť jako skutečný binární soubor `<cesta bez .json>-soubory/<git sha>.<přípona>`
+   — PDF v repozitáři je opravdu PDF, bez base64 a o třetinu menší. V paměti zůstává
+   `obsah.data` jako data: URL (s tím pracuje zbytek aplikace), hlavní JSON nese jen odkaz
+   `obsah.dataGit = {sha, cesta, mime, binarni:true}`. Soubor je adresovaný obsahem: git sha
+   se spočítá v prohlížeči z bajtů a co repozitář už má (`ghZnameBloby`), se znovu neposílá.
+   Starší odkazy bez `binarni` (text data: URL v .txt) se dál načtou; při dalším uložení se
+   soubor uloží binárně a nepoužité soubory ve složce se z repozitáře odeberou. */
 const GH_VNEJSI_MEZ=20000;
-const ghZnameBloby=new Set();
-async function gitShaTextu(text){
-  const enc=new TextEncoder(), byty=enc.encode(text), hlav=enc.encode("blob "+byty.length+"\0");
+const ghZnameBloby=new Set();      // sha blobů, které repozitář má
+const ghZnameCesty=new Set();      // cesty vnějších souborů v aktuálním stromu (z načtení nebo uložení)
+async function gitShaBytu(byty){
+  const hlav=new TextEncoder().encode("blob "+byty.length+"\0");
   const vse=new Uint8Array(hlav.length+byty.length); vse.set(hlav); vse.set(byty,hlav.length);
   const h=new Uint8Array(await crypto.subtle.digest("SHA-1",vse));
   return Array.from(h,b=>b.toString(16).padStart(2,"0")).join("");
 }
-const ghCestaSouboru=sha=>S.github.cesta.replace(/\.json$/i,"")+"-soubory/"+sha+".txt";
+const gitShaTextu=text=>gitShaBytu(new TextEncoder().encode(text));
+function priponaSouboru(nazev,mime){
+  const m=/\.([a-z0-9]{1,8})$/i.exec(nazev||"");
+  if(m) return m[1].toLowerCase();
+  const z=/\/([a-z0-9]{1,8})$/i.exec(mime||"");
+  return z?z[1].toLowerCase():"bin";
+}
+const ghSlozkaSouboru=()=>S.github.cesta.replace(/\.json$/i,"")+"-soubory/";
 async function ghRozdelit(){
   const kopie={...S}; delete kopie.github;   // přístup k repozitáři zůstává jen v prohlížeči
   const vnejsi=new Map();
   const vyjmout=async o=>{
     const d=o&&o.obsah&&o.obsah.data;
     if(typeof d!=="string"||d.length<GH_VNEJSI_MEZ) return o;
-    const sha=await gitShaTextu(d), cesta=ghCestaSouboru(sha);
-    vnejsi.set(sha,{sha,cesta,obsah:d});
-    return {...o,obsah:{...o.obsah,data:"",dataGit:{sha,cesta}}};
+    const m=/^data:([^;,]*)((?:;[^;,]*)*?);base64,(.*)$/s.exec(d);
+    let ref, polozka;
+    if(m){
+      const b64=m[3].replace(/\s+/g,""), sha=await gitShaBytu(base64DoBytu(b64));
+      const cesta=ghSlozkaSouboru()+sha+"."+priponaSouboru(o.obsah.nazevSouboru,m[1]);
+      ref={sha,cesta,mime:m[1]+m[2],binarni:true}; polozka={sha,cesta,base64:b64};
+    }else{   // data: URL bez base64 — uloží se jako text
+      const sha=await gitShaTextu(d), cesta=ghSlozkaSouboru()+sha+".txt";
+      ref={sha,cesta}; polozka={sha,cesta,text:d};
+    }
+    vnejsi.set(ref.cesta,polozka);
+    return {...o,obsah:{...o.obsah,data:"",dataGit:ref}};
   };
   kopie.objekty=await Promise.all((S.objekty||[]).map(vyjmout));
   kopie.kos=await Promise.all((S.kos||[]).map(vyjmout));
@@ -5020,6 +5040,7 @@ async function ghRozdelit(){
 }
 /* Po načtení dotáhne vložené soubory podle odkazů (Git Data API, až 100 MB na soubor). */
 async function ghDoplnitVnejsi(d){
+  ghZnameCesty.clear();
   const s=[...(d.objekty||[]),...(d.kos||[])].filter(o=>o&&o.obsah&&o.obsah.dataGit);
   if(!s.length) return;
   const cache=new Map(); let hotovo=0;
@@ -5028,13 +5049,18 @@ async function ghDoplnitVnejsi(d){
     stavUlozeni("Načítám vložené soubory z GitHubu… "+(++hotovo)+" z "+shas.length);
     const b=await ghFetch("git/blobs/"+sha);
     if(b.encoding!=="base64") throw new Error("nečekané kódování blobu: "+b.encoding);
-    cache.set(sha,base64DoTextu(b.content)); ghZnameBloby.add(sha);
+    cache.set(sha,String(b.content).replace(/\s+/g,"")); ghZnameBloby.add(sha);
   }
-  s.forEach(o=>{ o.obsah.data=cache.get(o.obsah.dataGit.sha)||""; delete o.obsah.dataGit; });
+  s.forEach(o=>{
+    const r=o.obsah.dataGit, b64=cache.get(r.sha)||"";
+    o.obsah.data=r.binarni?"data:"+(r.mime||o.obsah.mime||"application/octet-stream")+";base64,"+b64:base64DoTextu(b64);
+    if(r.cesta) ghZnameCesty.add(r.cesta);
+    delete o.obsah.dataGit;
+  });
 }
-/* Commit z Git Data API: hlavní JSON plus nové vložené soubory v jednom commitu.
-   Obsah jde jako utf-8, ne base64 — base64 by upload nafouklo o třetinu. */
-async function ghUlozitVelke(text,zprava,nove=[]){
+/* Commit z Git Data API: hlavní JSON, nové vložené soubory a odebrání nepoužitých,
+   vše v jednom commitu. Binární soubor jde v base64 (jinak ho API nepřijme), JSON jako utf-8. */
+async function ghUlozitVelke(text,zprava,nove=[],odebrat=[],odkazy=[]){
   const g=S.github, vetev=g.vetev||"main";
   const ref=await ghFetch("git/ref/heads/"+vetev);
   const rodic=ref.object.sha;
@@ -5042,9 +5068,21 @@ async function ghUlozitVelke(text,zprava,nove=[]){
   const polozky=[];
   for(let i=0;i<nove.length;i++){
     stavUlozeni("Ukládám vložený soubor "+(i+1)+" z "+nove.length+"…");
-    const b=await ghFetch("git/blobs",{method:"POST",body:JSON.stringify({content:nove[i].obsah,encoding:"utf-8"})});
-    if(b.sha!==nove[i].sha) log("GitHub: sha vloženého souboru nesedí",nove[i].sha+" ≠ "+b.sha);
-    polozky.push({path:nove[i].cesta,mode:"100644",type:"blob",sha:b.sha});
+    const v=nove[i];
+    const b=await ghFetch("git/blobs",{method:"POST",body:JSON.stringify(
+      v.base64!==undefined?{content:v.base64,encoding:"base64"}:{content:v.text,encoding:"utf-8"})});
+    if(b.sha!==v.sha) log("GitHub: sha vloženého souboru nesedí",v.sha+" ≠ "+b.sha);
+    polozky.push({path:v.cesta,mode:"100644",type:"blob",sha:b.sha});
+  }
+  /* soubory, jejichž blob repozitář má, ale v tomto stromu na své cestě nejsou */
+  odkazy.forEach(v=>polozky.push({path:v.cesta,mode:"100644",type:"blob",sha:v.sha}));
+  /* odebírat jen to, co ve větvi opravdu leží — po načtení starší verze z historie
+     by odkaz mohl mířit na cestu, která už ve stromu není, a strom by se nesestavil */
+  if(odebrat.length){
+    let jsou=new Set();
+    try{ const sl=await ghFetch("contents/"+ghSlozkaSouboru().replace(/\/$/,"")+"?ref="+encodeURIComponent(vetev));
+      jsou=new Set((Array.isArray(sl)?sl:[]).map(x=>x.path)); }catch(e){ log("GitHub: složku souborů nelze vypsat",e.message); }
+    odebrat.filter(c=>jsou.has(c)).forEach(c=>polozky.push({path:c,mode:"100644",type:"blob",sha:null}));
   }
   stavUlozeni("Ukládám prostředí do GitHubu…");
   const blob=await ghFetch("git/blobs",{method:"POST",body:JSON.stringify({content:text,encoding:"utf-8"})});
@@ -5072,9 +5110,13 @@ async function ghUlozit(tise){
   try{
     const {text,vnejsi}=await ghRozdelit(), zprava="Uložení prostředí "+new Date().toISOString();
     const nove=vnejsi.filter(v=>!ghZnameBloby.has(v.sha));
-    if(nove.length||new TextEncoder().encode(text).length>GH_MEZ){
-      ghSha=await ghUlozitVelke(text,zprava,nove);
+    const odkazy=vnejsi.filter(v=>ghZnameBloby.has(v.sha)&&!ghZnameCesty.has(v.cesta));
+    const pouzite=new Set(vnejsi.map(v=>v.cesta));
+    const odebrat=[...ghZnameCesty].filter(c=>!pouzite.has(c));
+    if(nove.length||odkazy.length||odebrat.length||new TextEncoder().encode(text).length>GH_MEZ){
+      ghSha=await ghUlozitVelke(text,zprava,nove,odebrat,odkazy);
       nove.forEach(v=>ghZnameBloby.add(v.sha));
+      ghZnameCesty.clear(); pouzite.forEach(c=>ghZnameCesty.add(c));
     }else{
       if(!ghSha){ try{ ghSha=(await ghApi(g.cesta+"?ref="+g.vetev)).sha; }catch{ ghSha=null; } }
       const r=await ghApi(g.cesta,{method:"PUT",body:JSON.stringify({message:zprava,content:textDoBase64(text),branch:g.vetev,sha:ghSha})});
