@@ -210,16 +210,19 @@ s PDF (base64 nafoukne soubor o třetinu). Proto:
   ne `btoa(unescape(encodeURIComponent(…)))` — ten na několikamegabajtovém řetězci
   vyrábí obří mezikopie.
 
-**Vložené soubory jsou mimo hlavní JSON.** Na pomalém internetu se dvoumegabajtový
-soubor nahrával minuty a padal. `ghRozdelit()` proto při uložení vyjme `obsah.data`
-delší než `GH_VNEJSI_MEZ` (dlaždice i koš) do samostatných souborů
-`<cesta bez .json>-soubory/<git sha>.txt` a v JSONu nechá odkaz `obsah.dataGit {sha, cesta}`.
-Git sha blobu se počítá v prohlížeči (`gitShaTextu()`), takže soubor, který repozitář už
-má (`ghZnameBloby`), se znovu neposílá — běžné uložení je pár kB přes Contents API.
-Nové soubory jdou spolu s JSONem jedním commitem přes `ghUlozitVelke(text, zprava, nove)`,
-obsah jako `utf-8`, ne base64 (o třetinu menší upload). `ghNacist()` odkazy dotáhne
-v `ghDoplnitVnejsi()` z `git/blobs/{sha}` dřív, než stav převezme. `kUlozeni()` (záloha
-ke stažení) dál obsahuje data celá.
+**Vložené soubory jsou mimo hlavní JSON, jako skutečné binární soubory.** Na pomalém
+internetu se dvoumegabajtový soubor nahrával minuty a padal. `ghRozdelit()` proto při
+uložení vyjme `obsah.data` delší než `GH_VNEJSI_MEZ` (dlaždice i koš) a uloží ho jako
+`<cesta bez .json>-soubory/<git sha>.<přípona>` — PDF je v repozitáři opravdu PDF, bez
+base64 a o třetinu menší. V JSONu zůstane odkaz `obsah.dataGit {sha, cesta, mime, binarni:true}`;
+v paměti je `obsah.data` dál data: URL, takže zbytek aplikace se nemění. Git sha se počítá
+z bajtů v prohlížeči (`gitShaBytu()`), co repozitář už má (`ghZnameBloby`), se znovu neposílá
+— běžné uložení je pár kB přes Contents API. Nové soubory, odkazy na známý blob na nové
+cestě i odebrání nepoužitých souborů (`ghZnameCesty`, jen ty, které ve větvi opravdu jsou)
+jdou s JSONem jedním commitem přes `ghUlozitVelke()`. `ghDoplnitVnejsi()` po načtení složí
+data: URL zpět; starší odkazy bez `binarni` (data: URL jako text v `.txt`) načte taky
+a při dalším uložení je převede na binární a starý `.txt` odebere. `kUlozeni()` (záloha
+ke stažení) obsahuje data celá.
 
 **Pojistka proti přepsání:** `ghNacteno` je `false`, dokud nevíme, co v souboru je.
 `ghUlozit()` v tom stavu **neuloží nic** — jinak by jedno neúspěšné načtení tiše
